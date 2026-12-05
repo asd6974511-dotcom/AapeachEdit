@@ -9,6 +9,8 @@
 #include <utils/Editor.hpp>
 #include <utils/NodeFinder.hpp>
 #include "LayerNames.hpp"
+#include "LayerList.hpp"
+#include <Geode/ui/BasedButtonSprite.hpp>
 
 using namespace geode::prelude;
 
@@ -20,6 +22,7 @@ class $modify(TypeInUI, EditorUI) {
         Ref<CCMenuItemSpriteExtra> lockBtn;
         Ref<CCMenuItemSpriteExtra> nextFreeBtn;
         Ref<CCMenuItemSpriteExtra> nameBtn;
+        Ref<CCMenuItemSpriteExtra> listBtn;
         Ref<CCLabelBMFont> nameLabel;
         int nameLayer = std::numeric_limits<int>::min();
         float appliedShift = 0.f;
@@ -123,6 +126,30 @@ class $modify(TypeInUI, EditorUI) {
         nameBtn->m_scaleMultiplier = 1.1f;
         extras->addChild(nameBtn);
 
+        // Layer list button at the left end of the row. Green editor button 
+        // with a list icon drawn from plain rectangles
+        auto listIcon = CCNode::create();
+        listIcon->setContentSize({ 22.f, 18.f });
+        listIcon->setAnchorPoint({ .5f, .5f });
+        for (int i = 0; i < 3; i += 1) {
+            auto y = 14.f - i * 6.f;
+            for (auto [x, w] : { std::pair { 1.f, 4.f }, std::pair { 7.f, 14.f } }) {
+                auto shadow = CCLayerColor::create({ 0, 0, 0, 110 }, w, 4.f);
+                shadow->setPosition(ccp(x + .8f, y - 2.f - .8f));
+                listIcon->addChild(shadow);
+                auto bar = CCLayerColor::create({ 255, 255, 255, 255 }, w, 4.f);
+                bar->setPosition(ccp(x, y - 2.f));
+                listIcon->addChild(bar);
+            }
+        }
+        auto listSpr = EditorButtonSprite::create(listIcon, EditorBaseColor::Green);
+        listSpr->setScale(.5f);
+        auto listBtn = CCMenuItemSpriteExtra::create(
+            listSpr, this, menu_selector(TypeInUI::onLayerList)
+        );
+        listBtn->setID("layer-list-button"_spr);
+        extras->addChild(listBtn);
+
         layerMenu->getParent()->addChild(extras, layerMenu->getZOrder());
 
         m_fields->extras = extras;
@@ -131,6 +158,7 @@ class $modify(TypeInUI, EditorUI) {
         m_fields->nextFreeBtn = nextFreeBtn;
         m_fields->nameBtn = nameBtn;
         m_fields->nameLabel = nameLabel;
+        m_fields->listBtn = listBtn;
 
         this->syncLayerExtras(0.f);
         this->schedule(schedule_selector(TypeInUI::syncLayerExtras));
@@ -209,6 +237,26 @@ class $modify(TypeInUI, EditorUI) {
             }
             auto pos = toExtras(first, first->boundingBox().getMinX());
             lockBtn->setPosition(pos - ccp(gap + lockBtn->getScaledContentSize().width / 2, 0));
+        }
+
+        // Layer list button left of everything else on the row
+        if (auto listBtn = m_fields->listBtn.data()) {
+            CCNode* leftmost = nullptr;
+            for (auto child : CCArrayExt<CCNode*>(layerMenu->getChildren())) {
+                if (!child->isVisible()) continue;
+                if (!leftmost || child->boundingBox().getMinX() < leftmost->boundingBox().getMinX()) {
+                    leftmost = child;
+                }
+            }
+            if (leftmost) {
+                auto left = toExtras(leftmost, leftmost->boundingBox().getMinX()).x;
+                auto lockBtn = m_fields->lockBtn.data();
+                if (lockBtn && lockBtn->isVisible()) {
+                    left = std::min(left, lockBtn->boundingBox().getMinX());
+                }
+                auto y = toExtras(prevBtn, 0).y;
+                listBtn->setPosition(ccp(left - gap - listBtn->getScaledContentSize().width / 2, y));
+            }
         }
 
         this->syncLayerName(prevBtn, nextBtn);
@@ -341,6 +389,23 @@ class $modify(TypeInUI, EditorUI) {
 
         lockBtn->setVisible(show && m_editorLayer->m_layerLockingEnabled && !onAll);
         m_currentLayerLabel->setColor(layerLocked ? ccc3(255, 150, 0) : ccc3(255, 255, 255));
+    }
+
+    void onLayerList(CCObject*) {
+        auto popup = LayerListPopup::create(m_editorLayer, [ui = WeakRef<EditorUI>(this)](int layer) {
+            if (auto self = ui.lock()) {
+                static_cast<TypeInUI*>(self.data())->goToLayer(layer);
+            }
+        });
+        if (popup) popup->show();
+    }
+
+    void goToLayer(int layer) {
+        m_editorLayer->m_currentLayer = layer;
+        m_currentLayerLabel->setString(fmt::format("{}", layer).c_str());
+        // Lets GD swap the All / next free buttons when coming from All
+        this->updateGroupIDLabel();
+        this->updateLockBtn(true);
     }
 
     void onNextFreeLayer(CCObject*) {

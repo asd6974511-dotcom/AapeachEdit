@@ -1,3 +1,7 @@
+# v1.0.0-beta.6
+
+- Added a layer list. Tap the green list button at the left end of the layer row to see every layer that has objects, with its name and object count. The current layer is highlighted. Tap a layer to go to it. Use the search box to find a layer by number or name.
+
 # v1.0.0-beta.5
 
 - Fixed layer names being covered by the editor buttons below the layer row. The layer row is now slightly smaller and sits a little higher, and the name text is larger.

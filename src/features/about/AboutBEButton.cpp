@@ -118,6 +118,7 @@ class $modify(AboutBEPauseLayer, EditorPauseLayer) {
 #include <utils/BEMenuItemToggler.hpp>
 #include <utils/GmdPath.hpp>
 #include "../LayerNames.hpp"
+#include "../LayerList.hpp"
 
 class $modify(AapeachEditUITestMenu, MenuLayer) {
     $override
@@ -249,6 +250,111 @@ class $modify(AapeachEditUITestMenu, MenuLayer) {
             step, shown, text, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height,
             ui->m_toolbarHeight, overlaps, rect.getMinY() >= ui->m_toolbarHeight,
             layer_names::get(ui->m_editorLayer->m_level, ui->m_editorLayer->m_currentLayer));
+
+        // Layer list button: on screen, and clear of everything around it
+        auto listBtn = ui->getChildByIDRecursive("layer-list-button"_spr);
+        if (!listBtn) {
+            log::warn("[layer-audit] {}: list button not found", step);
+            return;
+        }
+        auto listShown = listBtn->isVisible() && listBtn->getParent()->isVisible();
+        auto listRect = worldRect(listBtn);
+        std::string hits;
+        auto check = [&](CCNode* node) {
+            if (!node || node == listBtn || !node->isVisible()) return;
+            if (worldRect(node).intersectsRect(listRect)) hits += " " + node->getID();
+        };
+        for (auto child : CCArrayExt<CCNode*>(menu->getChildren())) check(child);
+        for (auto child : CCArrayExt<CCNode*>(listBtn->getParent()->getChildren())) check(child);
+        if (auto editorBtns = ui->getChildByID("editor-buttons-menu"); editorBtns && editorBtns->isVisible()) {
+            for (auto child : CCArrayExt<CCNode*>(editorBtns->getChildren())) check(child);
+        }
+        auto winSize = CCDirector::get()->getWinSize();
+        auto onScreen = listRect.getMinX() >= 0 && listRect.getMaxX() <= winSize.width &&
+            listRect.getMinY() >= 0 && listRect.getMaxY() <= winSize.height;
+        log::info("[layer-audit] {}: list shown={} rect=({:.1f},{:.1f} {:.1f}x{:.1f}) on-screen={} clear-of-toolbar={} overlaps='{}'",
+            step, listShown, listRect.origin.x, listRect.origin.y, listRect.size.width, listRect.size.height,
+            onScreen, listRect.getMinY() >= ui->m_toolbarHeight, hits);
+    }
+
+    static LayerListPopup* findLayerListPopup() {
+        auto scene = CCDirector::get()->getRunningScene();
+        for (auto child : CCArrayExt<CCNode*>(scene->getChildren())) {
+            if (auto popup = typeinfo_cast<LayerListPopup*>(child)) return popup;
+        }
+        return nullptr;
+    }
+
+    static void logLayerList(char const* step) {
+        auto popup = findLayerListPopup();
+        log::info("[layer-audit] {}: list popup open={}", step, popup != nullptr);
+        if (!popup) return;
+        auto scroll = popup->getChildByIDRecursive("layer-list"_spr);
+        auto scrollLayer = typeinfo_cast<ScrollLayer*>(scroll);
+        if (!scrollLayer) return;
+        auto content = scrollLayer->m_contentLayer;
+        log::info("[layer-audit] {}: list view={:.1f} content={:.1f} scrolled-y={:.1f}",
+            step, scrollLayer->getContentHeight(), content->getContentHeight(), content->getPositionY());
+        for (auto menu : CCArrayExt<CCNode*>(content->getChildren())) {
+            auto row = menu->getChildByType<CCMenuItemSpriteExtra>(0);
+            if (!row) continue;
+            auto node = row->getNormalImage();
+            std::string text;
+            bool highlighted = false;
+            for (auto child : CCArrayExt<CCNode*>(node->getChildren())) {
+                if (auto label = typeinfo_cast<CCLabelBMFont*>(child)) text += fmt::format(" '{}'", label->getString());
+                if (auto bg = typeinfo_cast<CCScale9Sprite*>(child)) highlighted = bg->getColor().g > 100;
+            }
+            // Whether the row is inside the visible part of the list
+            auto y = menu->getPositionY() + content->getPositionY();
+            auto inView = y >= 0 && y <= scrollLayer->getContentHeight();
+            log::info("[layer-audit] {}:   {} tag={} y={:.1f} in-view={} current={}{}",
+                step, row->getID(), row->getTag(), y, inView, highlighted, text);
+        }
+    }
+
+    static void searchList(char const* query) {
+        auto popup = findLayerListPopup();
+        auto input = popup ? typeinfo_cast<TextInput*>(popup->getChildByIDRecursive("layer-search")) : nullptr;
+        if (!input) {
+            log::warn("[layer-audit] no list search box");
+            return;
+        }
+        input->setString(query, true);
+        auto empty = popup->getChildByIDRecursive("empty-label");
+        log::info("[layer-audit] search '{}': empty label shown={}", query, empty && empty->isVisible());
+        logLayerList(fmt::format("search '{}'", query).c_str());
+    }
+
+    static void pickFromList(EditorUI* ui, int layer) {
+        auto popup = findLayerListPopup();
+        if (!popup) {
+            log::warn("[layer-audit] no list popup to pick from");
+            return;
+        }
+        activateIn(popup, fmt::format("layer-row-{}", layer));
+        log::info("[layer-audit] picked layer {}: current={} label='{}' popup closed={}",
+            layer, ui->m_editorLayer->m_currentLayer,
+            ui->m_currentLayerLabel ? ui->m_currentLayerLabel->getString() : "",
+            findLayerListPopup() == nullptr);
+    }
+
+    static void addLayerObjects(LevelEditorLayer* editor) {
+        // A few layers with objects, one object on two layers, and enough
+        // layers that the list has to scroll
+        auto add = [&](int layer, int layer2, float x) {
+            auto obj = editor->createObject(1, { x, 90.f }, true);
+            if (!obj) return;
+            obj->m_editorLayer = layer;
+            obj->m_editorLayer2 = layer2;
+        };
+        float x = 30.f;
+        for (auto layer : { 0, 2, 2, 5, 7 }) add(layer, 0, x += 30.f);
+        add(2, 7, x += 30.f);
+        for (int layer = 10; layer <= 24; layer++) add(layer, 0, x += 30.f);
+        std::string counts;
+        for (auto [layer, count] : LayerListPopup::countObjects(editor)) counts += fmt::format(" {}:{}", layer, count);
+        log::info("[layer-audit] layer object counts:{}", counts);
     }
 
     static LayerNamePopup* findLayerNamePopup() {
@@ -290,6 +396,7 @@ class $modify(AapeachEditUITestMenu, MenuLayer) {
                 auto saved = Mod::get()->getSavedValue<matjson::Value>("layer-names");
                 log::info("[layer-audit] saved layer names at start: {}", saved.isObject() ? saved.size() : 0);
             } },
+            { "objects", [ui] { addLayerObjects(ui->m_editorLayer); } },
             { "all layers", [ui] {
                 ui->m_editorLayer->m_currentLayer = -1;
                 ui->updateGroupIDLabel();
@@ -327,6 +434,48 @@ class $modify(AapeachEditUITestMenu, MenuLayer) {
                 ui->m_editorLayer->m_currentLayer = 1;
                 ui->updateGroupIDLabel();
             } },
+            { "name layer 7", [ui] {
+                ui->m_editorLayer->m_currentLayer = 7;
+                ui->updateGroupIDLabel();
+                renameWithPopup(ui, "Deco");
+            } },
+            { "layer 5", [ui] {
+                ui->m_editorLayer->m_currentLayer = 5;
+                ui->updateGroupIDLabel();
+            } },
+            { "open list on 5", [ui] {
+                activateIn(ui, "layer-list-button"_spr);
+                logLayerList("open list on 5");
+            } },
+            { "pick 7", [ui] { pickFromList(ui, 7); } },
+            { "open list on 7", [ui] {
+                activateIn(ui, "layer-list-button"_spr);
+                logLayerList("open list on 7");
+            } },
+            { "pick 22", [ui] { pickFromList(ui, 22); } },
+            { "all layers list", [ui] {
+                ui->m_editorLayer->m_currentLayer = -1;
+                ui->updateGroupIDLabel();
+            } },
+            { "open list on all", [ui] {
+                activateIn(ui, "layer-list-button"_spr);
+                logLayerList("open list on all");
+            } },
+            { "pick 0", [ui] { pickFromList(ui, 0); } },
+            { "ui hidden list", [ui] { ui->showUI(false); } },
+            { "ui shown list", [ui] { ui->showUI(true); } },
+            { "build tab list", [] { alpha::editor_tabs::switchMode(alpha::editor_tabs::Build); } },
+            { "edit tab list", [] { alpha::editor_tabs::switchMode(alpha::editor_tabs::Edit); } },
+            { "open list for shot", [ui] {
+                ui->m_editorLayer->m_currentLayer = 2;
+                ui->updateGroupIDLabel();
+                activateIn(ui, "layer-list-button"_spr);
+                logLayerList("open list for shot");
+            } },
+            { "search 1", [] { searchList("1"); } },
+            { "search DEC", [] { searchList("DEC"); } },
+            { "search none", [] { searchList("zzz"); } },
+            { "search cleared", [] { searchList(""); } },
         };
         auto actions = CCArray::create();
         for (auto& [name, step] : steps) {

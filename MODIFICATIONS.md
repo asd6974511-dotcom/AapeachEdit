@@ -18,3 +18,5 @@ On 2026-12-05, Aapeach modified this distribution from the [Wongmetu 2.2091 port
 | --- | --- |
 | `src/features/LayerNames.hpp`, `src/features/LayerNames.cpp`, `src/features/TypeInZLayer.cpp` | Added layer names: a name under the layer number on the layer row, a rename popup, and per-level storage in the mod's saved values. |
 | `src/features/about/AboutBEButton.cpp` | Extended the opt-in layer row diagnostics to cover layer names. |
+| `src/features/LayerList.hpp`, `src/features/LayerList.cpp`, `src/features/TypeInZLayer.cpp` | Added a layer list popup, opened by a list button on the layer row, with object counts per layer and search by number or name. |
+| `src/features/about/AboutBEButton.cpp` | Extended the opt-in layer row diagnostics to cover the layer list button and popup. |
