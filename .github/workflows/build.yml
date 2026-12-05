@@ -16,9 +16,7 @@ jobs:
       matrix:
         include:
           - target: Win64
-            # windows-latest ships MSVC 14.52, whose STL requires Clang 22.
-            # This image has MSVC 14.44 like the local verification builds.
-            runner: windows-2025
+            runner: windows-latest
             platform: win
           - target: Android32
             runner: ubuntu-latest
@@ -69,6 +67,15 @@ jobs:
         if: runner.os == 'Windows'
         with:
           arch: x64
+      # The runner's MSVC STL (14.52) refuses clang-cl older than 22, so use 
+      # the current LLVM release instead of the preinstalled one
+      - name: Install current LLVM
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco upgrade llvm -y --no-progress
+          "C:/Program Files/LLVM/bin" >> $env:GITHUB_PATH
+          & "C:/Program Files/LLVM/bin/clang-cl.exe" --version
       - uses: nttld/setup-ndk@v1
         if: runner.os == 'Linux'
         id: ndk

@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 from zipfile import ZipFile
@@ -51,6 +52,12 @@ def main():
     # The Geode CLI writes this file when it installs a dependency itself; 
     # setup_geode_mod reads it for every directory in geode-deps
     (gmd_dep / "geode-dep-options.json").write_text('{"required":true}', encoding="utf-8")
+    # The CLI packs the API headers at the package root, but dependents 
+    # include them as hjfod.gmd-api/include/GMD.hpp like the Index package
+    headers = gmd_dep / "include"
+    headers.mkdir(exist_ok=True)
+    for header in (gmd / "include").glob("*.hpp"):
+        shutil.copy2(header, headers / header.name)
     wolfssl = ROOT / "third-party/wolfssl"
     if (wolfssl / "CMakeLists.txt").is_file():
         options.append(f"-DCPM_wolfssl_SOURCE={wolfssl}")
