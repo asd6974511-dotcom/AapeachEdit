@@ -63,12 +63,16 @@ jobs:
           python -m zipfile -e "$archive" "$RUNNER_TEMP/geode-cli"
           if [ "$RUNNER_OS" = Linux ]; then chmod +x "$RUNNER_TEMP/geode-cli/geode"; fi
           echo "$RUNNER_TEMP/geode-cli" >> "$GITHUB_PATH"
+      # The default MSVC 14.52 STL breaks the GMD API port (it relied on 
+      # headers the older STL included). Use the 14.44 toolset the local 
+      # verification builds used
       - uses: ilammy/msvc-dev-cmd@v1
         if: runner.os == 'Windows'
         with:
           arch: x64
-      # The runner's MSVC STL (14.52) refuses clang-cl older than 22, so use 
-      # the current LLVM release instead of the preinstalled one
+          toolset: '14.44'
+      # The preinstalled clang-cl is older than the runner's MSVC STLs 
+      # accept, so use the current LLVM release
       - name: Install current LLVM
         if: runner.os == 'Windows'
         shell: pwsh
