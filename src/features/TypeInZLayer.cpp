@@ -17,6 +17,9 @@ class $modify(TypeInUI, EditorUI) {
         Ref<CCMenu> extras;
         Ref<CCNode> layerMenu;
         Ref<CCMenuItemSpriteExtra> lockBtn;
+        Ref<CCMenuItemSpriteExtra> nextFreeBtn;
+        float appliedShift = 0.f;
+        float shiftedMenuX = 0.f;
         bool uiShown = true;
     };
 
@@ -24,9 +27,8 @@ class $modify(TypeInUI, EditorUI) {
         if (!EditorUI::init(lel))
             return false;
         
-        // The vanilla layer menu is left untouched (resizing / moving it 
-        // stretched the layer controls). The extra lock layer and next free 
-        // layer buttons live in their own small menu placed right above it
+        // The extra lock layer and next free layer buttons are placed on the 
+        // layer row like in the original (see addLayerExtras)
         this->addLayerExtras();
 
         auto proxy = EditableBMLabelProxy::replace(
@@ -66,11 +68,15 @@ class $modify(TypeInUI, EditorUI) {
         auto layerMenu = be::findNode(this, { "layer-menu" }, "editor layer-menu");
         if (!layerMenu || !layerMenu->getParent()) return;
 
+        // Like the original BetterEdit, the lock goes in front of the layer 
+        // controls and the next free layer arrow goes after them, on the same 
+        // row: [lock] [all] [<] [layer] [>] [next free]. They are not added to 
+        // the layer menu's own layout (its row rescales its children when the 
+        // label changes width), they follow the vanilla buttons instead
         auto extras = CCMenu::create();
         extras->setID("layer-extras-menu"_spr);
-        extras->ignoreAnchorPointForPosition(false);
-        extras->setAnchorPoint({ .5f, .5f });
-        extras->setContentSize({ 70.f, 26.f });
+        extras->setPosition(CCPointZero);
+        extras->setContentSize(CCSizeZero);
 
         auto lockSpr = CCSprite::createWithSpriteFrameName("GJ_lockGray_001.png");
         lockSpr->setScale(.75f);
@@ -78,7 +84,7 @@ class $modify(TypeInUI, EditorUI) {
             lockSpr, this, menu_selector(TypeInUI::onLockLayer)
         );
         lockBtn->setID("lock-layer"_spr);
-        extras->addChildAtPosition(lockBtn, Anchor::Center, ccp(-17, 0));
+        extras->addChild(lockBtn);
 
         auto nextFreeSpr = CCSprite::createWithSpriteFrameName("GJ_arrow_02_001.png");
         nextFreeSpr->setScale(.54f);
@@ -88,27 +94,77 @@ class $modify(TypeInUI, EditorUI) {
             nextFreeSpr, this, menu_selector(TypeInUI::onNextFreeLayer)
         );
         nextFreeBtn->setID("next-free-layer-button"_spr);
-        extras->addChildAtPosition(nextFreeBtn, Anchor::Center, ccp(17, 0));
+        extras->addChild(nextFreeBtn);
 
-        // Placed from the measured bounds of the layer menu instead of fixed 
-        // numbers so it follows wherever the layout puts the layer controls
-        auto box = layerMenu->boundingBox();
-        extras->setPosition(ccp(box.getMidX(), box.getMaxY() + 16.f));
         layerMenu->getParent()->addChild(extras, layerMenu->getZOrder());
 
         m_fields->extras = extras;
         m_fields->layerMenu = layerMenu;
         m_fields->lockBtn = lockBtn;
+        m_fields->nextFreeBtn = nextFreeBtn;
 
-        this->schedule(schedule_selector(TypeInUI::syncLayerExtras), .1f);
+        this->syncLayerExtras(0.f);
+        this->schedule(schedule_selector(TypeInUI::syncLayerExtras));
     }
 
-    // Keep the extra buttons shown only while the layer menu itself is shown
+    // Keeps the extra buttons next to the vanilla layer buttons, and shown 
+    // only while the layer menu itself is shown
     void syncLayerExtras(float) {
         auto extras = m_fields->extras;
-        if (!extras) return;
         auto layerMenu = m_fields->layerMenu;
-        extras->setVisible(m_fields->uiShown && layerMenu && layerMenu->isVisible());
+        if (!extras || !layerMenu) return;
+        extras->setVisible(m_fields->uiShown && layerMenu->isVisible());
+
+        auto prevBtn = layerMenu->getChildByID("prev-layer-button");
+        auto nextBtn = layerMenu->getChildByID("next-layer-button");
+        if (!prevBtn || !nextBtn) return;
+
+        // Same gap as the layer menu's own row
+        constexpr float gap = 7.f;
+        auto nextFreeBtn = m_fields->nextFreeBtn.data();
+
+        // The original moved the layer menu left so the next free arrow 
+        // does not clip off the screen. Only move it as far as needed
+        if (nextFreeBtn && layerMenu->getParent()) {
+            if (layerMenu->getPositionX() != m_fields->shiftedMenuX) {
+                // Something else repositioned the menu (e.g. UI scaling)
+                m_fields->appliedShift = 0.f;
+            }
+            auto parent = layerMenu->getParent();
+            auto scale = layerMenu->getScale();
+            auto nextRight = nextBtn->boundingBox().getMaxX() * scale +
+                (gap + nextFreeBtn->getScaledContentSize().width) * scale;
+            auto rightEdge = layerMenu->boundingBox().getMinX() + nextRight;
+            auto limit = parent->getContentSize().width - 6.f;
+            auto overflow = rightEdge + m_fields->appliedShift - limit;
+            auto needed = overflow > 0.f ? overflow : 0.f;
+            if (std::abs(needed - m_fields->appliedShift) > .5f) {
+                layerMenu->setPositionX(layerMenu->getPositionX() + m_fields->appliedShift - needed);
+                m_fields->appliedShift = needed;
+            }
+            m_fields->shiftedMenuX = layerMenu->getPositionX();
+        }
+
+        extras->setScale(layerMenu->getScale());
+        auto toExtras = [&](CCNode* btn, float x) {
+            auto world = btn->getParent()->convertToWorldSpace(ccp(x, btn->getPositionY()));
+            return extras->convertToNodeSpace(world);
+        };
+
+        if (nextFreeBtn) {
+            auto pos = toExtras(nextBtn, nextBtn->boundingBox().getMaxX());
+            nextFreeBtn->setPosition(pos + ccp(gap + nextFreeBtn->getScaledContentSize().width / 2, 0));
+        }
+
+        if (auto lockBtn = m_fields->lockBtn.data()) {
+            CCNode* first = prevBtn;
+            auto allBtn = layerMenu->getChildByID("all-layers-button");
+            if (allBtn && allBtn->isVisible()) {
+                first = allBtn;
+            }
+            auto pos = toExtras(first, first->boundingBox().getMinX());
+            lockBtn->setPosition(pos - ccp(gap + lockBtn->getScaledContentSize().width / 2, 0));
+        }
     }
 
     void updateLockBtn(bool show) {

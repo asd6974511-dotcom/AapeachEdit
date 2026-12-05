@@ -324,10 +324,7 @@ public:
                     case hash("quarter-button"): name = "1/4";   break;
                     case hash("eighth-button"):  name = "1/8";   break;
                     case hash("unit-button"):    name = "Pixel"; break;
-                    case hash("small-button"):   name = "1/15"; break;
-                    case hash("tiny-button"):    name = "1/60"; break;
-                    case hash("grid-button"):    name = "1";     break;
-                    case hash("large-button"):   name = "5";     break;
+                    // The vanilla steps had no label in the original either
                     default: break;
                 }
                 auto created = MoveGroup::create(name, up, down, left, right);
@@ -391,12 +388,35 @@ class $modify(MoreButtonsUI, EditorUI) {
         // The reason this is all done in init() rather than createMoveMenu() 
         // is that we want NodeIDs to have added the IDs first
 
-        // The vanilla D-pad handles these steps separately from the Edit tab.
+        // The vanilla D-pad handles these steps separately from the Edit tab. 
+        // When it is replaced, the vanilla steps are added back in the order 
+        // and with the sprites the legacy Edit tab used (and so the original 
+        // BetterEdit showed): small, 1 block, big, tiny, half
         const bool replaceDpad = m_dpadMoveNode && Mod::get()->getSettingValue<bool>("new-edit-menu");
         if (replaceDpad) {
-            this->addMoveButton("move-up-half-button"_spr, "edit_upBtn5_001.png", EditCommand::HalfUp);
-            this->addMoveButton("move-down-half-button"_spr, "edit_downBtn5_001.png", EditCommand::HalfDown);
-            this->addMoveButton("move-left-half-button"_spr, "edit_leftBtn5_001.png", EditCommand::HalfLeft);
+            this->addMoveButton("move-up-small-button"_spr,    "edit_upBtn_001.png",    EditCommand::SmallUp);
+            this->addMoveButton("move-down-small-button"_spr,  "edit_downBtn_001.png",  EditCommand::SmallDown);
+            this->addMoveButton("move-left-small-button"_spr,  "edit_leftBtn_001.png",  EditCommand::SmallLeft);
+            this->addMoveButton("move-right-small-button"_spr, "edit_rightBtn_001.png", EditCommand::SmallRight);
+
+            this->addMoveButton("move-up-grid-button"_spr,    "edit_upBtn2_001.png",    EditCommand::Up);
+            this->addMoveButton("move-down-grid-button"_spr,  "edit_downBtn2_001.png",  EditCommand::Down);
+            this->addMoveButton("move-left-grid-button"_spr,  "edit_leftBtn2_001.png",  EditCommand::Left);
+            this->addMoveButton("move-right-grid-button"_spr, "edit_rightBtn2_001.png", EditCommand::Right);
+
+            this->addMoveButton("move-up-large-button"_spr,    "edit_upBtn3_001.png",    EditCommand::BigUp);
+            this->addMoveButton("move-down-large-button"_spr,  "edit_downBtn3_001.png",  EditCommand::BigDown);
+            this->addMoveButton("move-left-large-button"_spr,  "edit_leftBtn3_001.png",  EditCommand::BigLeft);
+            this->addMoveButton("move-right-large-button"_spr, "edit_rightBtn3_001.png", EditCommand::BigRight);
+
+            this->addMoveButton("move-up-tiny-button"_spr,    "edit_upBtn_001.png",    EditCommand::TinyUp);
+            this->addMoveButton("move-down-tiny-button"_spr,  "edit_downBtn_001.png",  EditCommand::TinyDown);
+            this->addMoveButton("move-left-tiny-button"_spr,  "edit_leftBtn_001.png",  EditCommand::TinyLeft);
+            this->addMoveButton("move-right-tiny-button"_spr, "edit_rightBtn_001.png", EditCommand::TinyRight);
+
+            this->addMoveButton("move-up-half-button"_spr,    "edit_upBtn5_001.png",    EditCommand::HalfUp);
+            this->addMoveButton("move-down-half-button"_spr,  "edit_downBtn5_001.png",  EditCommand::HalfDown);
+            this->addMoveButton("move-left-half-button"_spr,  "edit_leftBtn5_001.png",  EditCommand::HalfLeft);
             this->addMoveButton("move-right-half-button"_spr, "edit_rightBtn5_001.png", EditCommand::HalfRight);
         }
 
@@ -414,29 +434,6 @@ class $modify(MoreButtonsUI, EditorUI) {
         this->addMoveButton("move-down-unit-button"_spr,  "edit_downBtn_001.png",  EditCommandExt::UnitDown);
         this->addMoveButton("move-left-unit-button"_spr,  "edit_leftBtn_001.png",  EditCommandExt::UnitLeft);
         this->addMoveButton("move-right-unit-button"_spr, "edit_rightBtn_001.png", EditCommandExt::UnitRight);
-
-        if (replaceDpad) {
-            this->addMoveButton("move-up-tiny-button"_spr, "edit_upBtn5_001.png", EditCommand::TinyUp);
-            this->addMoveButton("move-down-tiny-button"_spr, "edit_downBtn5_001.png", EditCommand::TinyDown);
-            this->addMoveButton("move-left-tiny-button"_spr, "edit_leftBtn5_001.png", EditCommand::TinyLeft);
-            this->addMoveButton("move-right-tiny-button"_spr, "edit_rightBtn5_001.png", EditCommand::TinyRight);
-
-            this->addMoveButton("move-up-small-button"_spr, "edit_upBtn5_001.png", EditCommand::SmallUp);
-            this->addMoveButton("move-down-small-button"_spr, "edit_downBtn5_001.png", EditCommand::SmallDown);
-            this->addMoveButton("move-left-small-button"_spr, "edit_leftBtn5_001.png", EditCommand::SmallLeft);
-            this->addMoveButton("move-right-small-button"_spr, "edit_rightBtn5_001.png", EditCommand::SmallRight);
-
-            this->addMoveButton("move-up-grid-button"_spr, "edit_upBtn5_001.png", EditCommand::Up);
-            this->addMoveButton("move-down-grid-button"_spr, "edit_downBtn5_001.png", EditCommand::Down);
-            this->addMoveButton("move-left-grid-button"_spr, "edit_leftBtn5_001.png", EditCommand::Left);
-            this->addMoveButton("move-right-grid-button"_spr, "edit_rightBtn5_001.png", EditCommand::Right);
-
-            this->addMoveButton("move-up-large-button"_spr, "edit_upBtn5_001.png", EditCommand::BigUp);
-            this->addMoveButton("move-down-large-button"_spr, "edit_downBtn5_001.png", EditCommand::BigDown);
-            this->addMoveButton("move-left-large-button"_spr, "edit_leftBtn5_001.png", EditCommand::BigLeft);
-            this->addMoveButton("move-right-large-button"_spr, "edit_rightBtn5_001.png", EditCommand::BigRight);
-
-        }
 
         if (m_editButtonBar) {
             m_editButtonBar->reloadItems(

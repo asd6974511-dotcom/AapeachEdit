@@ -1,3 +1,8 @@
+# v1.0.0-beta.2
+
+- Fixed the lock layer and Next Free layer buttons floating above the layer controls. They now sit on the layer row like in BetterEdit.
+- Restored the BetterEdit movement panel order, arrow sprites, and labels: page one shows the Small, 1 block, Big, and Tiny steps without labels, and page two shows `1/2`, `1/4`, `1/8`, and `Pixel`.
+
 # v1.0.0-beta.1
 
 - Introduced AapeachEdit as an unofficial fork of HJfod's BetterEdit for Geometry Dash 2.2091 and Geode 6.1.0.
