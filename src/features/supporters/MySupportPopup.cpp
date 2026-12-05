@@ -1,3 +1,8 @@
+// Modified for AapeachEdit by Aapeach on 2026-12-05. See MODIFICATIONS.md.
+#include <Geode/cocos/extensions/GUI/CCControlExtension/CCScale9Sprite.h>
+#ifdef _MSC_VER
+#pragma optimize("", off)
+#endif
 #include "MySupportPopup.hpp"
 #include <features/supporters/Pro.hpp>
 #include <Geode/modify/EditorPauseLayer.hpp>

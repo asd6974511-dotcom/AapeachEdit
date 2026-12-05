@@ -1,21 +1,19 @@
-# <c-11f917>B</c><c-12f534>e</c><c-13f348>t</c><c-14f155>t</c><c-14ef67>e</c><c-15ed76>r</c>Edit
+# AapeachEdit
 
-The ultimate editor improvement mod. Adds a ton of <cp>utilities</c> and <cj>improvements</c> to the level editor, such as <cd>redesigned menus</c>, <cp>bug fixes</c>, <ca>keybinds</c>, and more!
+An unofficial fork of [BetterEdit](https://github.com/HJfod/BetterEdit), originally created by **HJfod**. Port and maintenance by **Aapeach**, building on the 2.2091 community port by **wongmetu** and contributors.
 
-## <cg>Features</c>
+## Features
 
- * Better color selection menu
- * Better font selection menu
- * Better movement menu
- * View tab for quickly toggling on/off visuals
- * Scroll wheel improvements
- * Custom Grid sizes
- * Set offset for Group IDs in Next Free
- * Pinch to zoom on mobile
- * Custom UI scaling
- * Fully customizable editor keybinds
- * And lots, lots more!
+- Two-page movement controls with precise block steps.
+- A View tab for editor display controls.
+- Color, font, scale, rotate, grid, and Group ID tools.
+- Quick save, autosave, and level backups.
+- Editor keybinds and mobile pinch-to-zoom.
 
-## <ca>Restoring Old Backups</c>
+For **Geometry Dash 2.2091** and **Geode 6.1.0** on Windows and Android. Disable BetterEdit before enabling AapeachEdit. Both mods modify the same editor controls.
 
-Pre-2.206 versions of BetterEdit relied on the now-defunct BetterSave mod to create backups for levels. If you have backups from this time you'd like to restore, locate the old backups at `<GD Save Directory>/levels/<level-string-id>/backups`, and then move them to `<GD Save Directory>/betteredit-level-backups/<level-numeric-id>/backups`. The string ID (`<level-string-id>`) of a level is likely very close to its name except converted to kebab-case, and `<level-numeric-id>` can be seen in-game in the created levels list by enabling the `Show IDs in Search` option from the `Editor Level ID API` mod.
+Original in-game credits: ninXout, TheSillyDoggo, Fleym, CattoDev, Mat, and Alphalaneous. See the source history for all contributors.
+
+AapeachEdit is licensed under the GNU LGPL v3.0. Source, build instructions, and issues are available in the [AapeachEdit repository](https://github.com/asd6974511-dotcom/AapeachEdit).
+
+Legacy BetterEdit supporter features use the original BetterEdit service. Optional background profile synchronization is off by default.

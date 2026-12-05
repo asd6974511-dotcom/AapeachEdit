@@ -1,7 +1,7 @@
 name: Crash Report
 description: Report a crash (I.e., when the mod/game closes unexpectedly)
 labels: [crash]
-assignees: HJfod
+
 body: 
   - type: markdown
     attributes:
@@ -11,9 +11,9 @@ body:
   - type: input
     id: be-version
     attributes:
-      label: BetterEdit version
-      description: The version of BetterEdit you're using
-      placeholder: The version number (such as v6.10.0-beta.5)
+      label: AapeachEdit version
+      description: The version of AapeachEdit you're using
+      placeholder: The version number (such as v1.0.0-beta.1)
     validations:
       required: true
 

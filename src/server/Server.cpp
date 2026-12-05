@@ -1,3 +1,7 @@
+// Modified for AapeachEdit by Aapeach on 2026-12-05. See MODIFICATIONS.md.
+#ifdef _MSC_VER
+#pragma optimize("", off)
+#endif
 #include "Server.hpp"
 #include <Geode/utils/ranges.hpp>
 #include <Geode/utils/JsonValidation.hpp>
@@ -122,7 +126,9 @@ public:
         if (auto v = cache->get(key)) {
             co_return Ok(*v);
         }
-        auto f = ARC_CO_UNWRAP(co_await Extract::invoke(F, std::forward<Args>(args)...));
+        auto response = co_await Extract::invoke(F, std::forward<Args>(args)...);
+        if (!response) co_return Err(std::move(response).unwrapErr());
+        auto f = std::move(response).unwrap();
         cache->add(std::move(key), Value{f});
         co_return Ok(f);
     }
@@ -275,7 +281,7 @@ void CachedGDInfo::update(SimplePlayer* player) {
 
 std::string server::getUserAgent() {
     return fmt::format(
-        "BetterEdit (ver={};platform={})",
+        "AapeachEdit (ver={};platform={})",
         Mod::get()->getVersion(),
         GEODE_PLATFORM_SHORT_IDENTIFIER
     );

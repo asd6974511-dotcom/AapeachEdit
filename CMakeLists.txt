@@ -8,7 +8,23 @@ else()
 endif()
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 
-project(BetterEdit VERSION 1.0.0)
+project(AapeachEdit VERSION 1.0.0)
+
+# __FILE__ appears in dependency diagnostics and in the mod binary.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    set(prefix_flag "-ffile-prefix-map")
+    if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+        set(prefix_flag "/clang:-ffile-prefix-map")
+    endif()
+    add_compile_options(
+        "$<$<COMPILE_LANGUAGE:C,CXX>:${prefix_flag}=${CMAKE_CURRENT_SOURCE_DIR}=AapeachEdit>"
+        "$<$<COMPILE_LANGUAGE:C,CXX>:${prefix_flag}=${CMAKE_CURRENT_BINARY_DIR}=build>"
+    )
+    if(DEFINED ENV{CPM_SOURCE_CACHE})
+        file(TO_CMAKE_PATH "$ENV{CPM_SOURCE_CACHE}" dependency_cache)
+        add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:${prefix_flag}=${dependency_cache}=dependencies>")
+    endif()
+endif()
 
 file(GLOB SOURCES
 	src/features/*.cpp
@@ -36,6 +52,11 @@ endif()
 
 add_subdirectory($ENV{GEODE_SDK} ${CMAKE_CURRENT_BINARY_DIR}/geode SYSTEM)
 
+# Offline builds may supply already extracted Geode dependencies in geode-deps.
+set(AAPEACHEDIT_LOCAL_DEPENDENCIES "" CACHE STRING "Semicolon-separated mod-id:version entries already available in geode-deps")
+if(AAPEACHEDIT_LOCAL_DEPENDENCIES)
+    set(GEODE_MODS_BEING_BUILT ${AAPEACHEDIT_LOCAL_DEPENDENCIES})
+endif()
 setup_geode_mod(${PROJECT_NAME})
 # For server stuff we need some lib for RSA and rn we are using wolfSSL because 
 # dank_meme recommended it
@@ -63,3 +84,5 @@ else()
 		-Wno-format-nonliteral
 	)
 endif()
+
+

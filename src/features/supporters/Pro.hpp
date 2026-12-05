@@ -1,3 +1,4 @@
+// Modified for AapeachEdit by Aapeach on 2026-12-05. See MODIFICATIONS.md.
 #pragma once
 
 #include <Geode/DefaultInclude.hpp>
@@ -16,7 +17,7 @@ class AboutBEPopup;
 
 namespace pro {
     inline asp::fs::Path getKeyPath() {
-        return dirs::getSaveDir() / ".betteredit-key-please-do-not-delete";
+        return Mod::get()->getSaveDir() / "legacy-supporter-key";
     }
 
     inline Result<> saveProKey(std::string const& key) {

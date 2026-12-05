@@ -1,3 +1,4 @@
+// Modified for AapeachEdit by Aapeach on 2026-12-05. See MODIFICATIONS.md.
 
 #include <Geode/modify/EditorPauseLayer.hpp>
 #include <Geode/binding/ButtonSprite.hpp>
@@ -18,9 +19,14 @@ class $modify(ScrollBackLayer, EditorPauseLayer) {
         if (!EditorPauseLayer::init(lel))
             return false;
 
-        // The menu may not exist in every GD / Node IDs version
-        auto menu = be::findNode(this, { "small-actions-menu" }, "pause small-actions-menu");
-        if (!menu) return true;
+        CCNode* menu = this->getChildByIDRecursive("small-actions-menu");
+        if (!menu) {
+            auto fallback = CCMenu::create();
+            fallback->setID("reset-scroll-menu"_spr);
+            fallback->setPosition({35.f, 30.f});
+            this->addChild(fallback, 10);
+            menu = fallback;
+        }
         
         auto resetScrollSpr = ButtonSprite::create(
             "Reset\nScroll", 30, 0, .4f, true,

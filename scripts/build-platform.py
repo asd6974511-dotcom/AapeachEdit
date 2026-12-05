@@ -1,0 +1,58 @@
+"""Build a platform package with the Geode SDK in the CI checkout."""
+
+import json
+import os
+import subprocess
+from pathlib import Path
+from zipfile import ZipFile
+
+
+ROOT = Path(__file__).resolve().parents[1]
+DEPENDENCIES = ROOT / "build-dependencies"
+
+
+def run(*command):
+    subprocess.run(command, cwd=ROOT, check=True)
+
+
+def configure(source, build, options):
+    run("cmake", "-S", source, "-B", build, "-G", "Ninja",
+        "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_CXX_SCAN_FOR_MODULES=OFF",
+        "-DFMT_MODULE=OFF", "-DGEODE_DONT_INSTALL_MODS=ON", *options)
+
+
+def main():
+    platform = os.environ["AAPEACH_PLATFORM"]
+    os.environ["GEODE_SDK"] = str(DEPENDENCIES / "geode")
+    os.environ["GEODE_BINDINGS_REPO_PATH"] = str(DEPENDENCIES / "bindings")
+    run("geode", "sdk", "install-binaries", "--platform", platform, "--version", "6.1.0")
+
+    if platform == "win":
+        options = ["-DCMAKE_C_COMPILER=clang-cl", "-DCMAKE_CXX_COMPILER=clang-cl"]
+    else:
+        toolchain = Path(os.environ["AAPEACH_ANDROID_NDK"]) / "build/cmake/android.toolchain.cmake"
+        options = [f"-DCMAKE_TOOLCHAIN_FILE={toolchain}",
+                   f"-DANDROID_ABI={os.environ['AAPEACH_ANDROID_ABI']}",
+                   "-DANDROID_PLATFORM=android-23", "-DANDROID_STL=c++_shared"]
+
+    gmd = DEPENDENCIES / "GMD-API"
+    gmd_build = DEPENDENCIES / "gmd-build"
+    manifest = gmd / "mod.json"
+    metadata = json.loads(manifest.read_text(encoding="utf-8"))
+    metadata["geode"] = "6.1.0"
+    manifest.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+    configure(gmd, gmd_build, options)
+    run("cmake", "--build", gmd_build, "--parallel")
+
+    build = ROOT / "build"
+    with ZipFile(gmd_build / "hjfod.gmd-api.geode") as package:
+        package.extractall(build / "geode-deps/hjfod.gmd-api")
+    wolfssl = ROOT / "third-party/wolfssl"
+    if (wolfssl / "CMakeLists.txt").is_file():
+        options.append(f"-DCPM_wolfssl_SOURCE={wolfssl}")
+    configure(ROOT, build, [*options, "-DAAPEACHEDIT_LOCAL_DEPENDENCIES=hjfod.gmd-api:1.6.0"])
+    run("cmake", "--build", build, "--parallel")
+
+
+if __name__ == "__main__":
+    main()

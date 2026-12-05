@@ -1,8 +1,7 @@
-
+// Modified for AapeachEdit by Aapeach on 2026-12-05. See MODIFICATIONS.md.
 #include <Geode/modify/SetGroupIDLayer.hpp>
 #include <utils/NextFreeOffsetInput.hpp>
 #include <utils/Warn.hpp>
-#include <utils/NodeFinder.hpp>
 #include <Geode/binding/GameObject.hpp>
 #include <Geode/binding/EffectGameObject.hpp>
 
@@ -31,29 +30,29 @@ struct GroupIDSource final {
     }
 };
 
-class $modify(SetGroupIDLayer) {
+class $modify(MySetGroupIDLayer, SetGroupIDLayer) {
     $override
     bool init(GameObject* obj, CCArray* objs) {
         if (!SetGroupIDLayer::init(obj, objs))
             return false;
         
-        auto nextFreeMenu = be::findNode(m_mainLayer, { "next-free-menu" }, "group id next-free-menu");
-        if (!nextFreeMenu) return true;
-        auto nextFreeOffset = NextFreeOffsetInput<GroupIDSource>::create();
-        nextFreeOffset->setID("next-free-offset-input"_spr);
-        nextFreeMenu->addChild(nextFreeOffset);
-        nextFreeMenu->updateLayout();
+        auto nextFreeMenu = m_mainLayer->getChildByID("next-free-menu");
+        if (nextFreeMenu) {
+            if (auto nextFreeBtn = typeinfo_cast<CCMenuItemSpriteExtra*>(nextFreeMenu->getChildByID("next-free-button"))) {
+                nextFreeBtn->setTarget(this, menu_selector(MySetGroupIDLayer::onCustomNextGroupID1));
+            }
+
+            auto nextFreeOffset = NextFreeOffsetInput<GroupIDSource>::create();
+            nextFreeOffset->setID("next-free-offset-input"_spr);
+            nextFreeMenu->addChild(nextFreeOffset);
+            nextFreeMenu->updateLayout();
+        }
 
         return true;
     }
 
-    $override
-    void onNextGroupID1(CCObject*) {
+    void onCustomNextGroupID1(CCObject*) {
         m_groupIDValue = NextFreeOffsetInput<GroupIDSource>::getNextFreeID();
         this->updateGroupIDLabel();
-
-        // gammal allokerande version
-        // auto _ = NextFreeOffsetInput<GroupIDAllocator>::addFakeObjects();
-        // SetGroupIDLayer::onNextGroupID1(sender);
     }
 };

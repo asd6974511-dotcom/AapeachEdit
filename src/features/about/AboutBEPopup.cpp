@@ -1,3 +1,4 @@
+// Modified for AapeachEdit by Aapeach on 2026-12-05. See MODIFICATIONS.md.
 #include "AboutBEPopup.hpp"
 #include "ChangelogPopup.hpp"
 #include <Geode/ui/GeodeUI.hpp>
@@ -48,12 +49,12 @@ bool AboutBEPopup::init() {
 
     m_noElasticity = true;
 
-    this->setTitle("About BetterEdit");
+    this->setTitle("About AapeachEdit");
     this->addCorners(Corner::Blue, Corner::Gold);
 
     // main dev
 
-    auto developedBy = CCLabelBMFont::create("Developed by", "goldFont.fnt");
+    auto developedBy = CCLabelBMFont::create("Port: Aapeach / Original:", "goldFont.fnt");
     developedBy->setScale(.7f);
     m_mainLayer->addChildAtPosition(developedBy, Anchor::Center, ccp(0, 90));
 
@@ -143,7 +144,7 @@ bool AboutBEPopup::init() {
         { "suggest-btn", "Suggest a Feature", menu_selector(AboutBEPopup::onSuggestFeature) },
         { "changelog-btn", "Changelog", menu_selector(AboutBEPopup::onChangelog) },
         { "special-thanks-btn", "Special Thanks", menu_selector(AboutBEPopup::onSpecialThanks) },
-        { "support-btn", "Support BE", menu_selector(AboutBEPopup::onSupport) },
+        { "support-btn", "Legacy Support", menu_selector(AboutBEPopup::onSupport) },
         { "supporters-btn", "Supporters", menu_selector(AboutBEPopup::onSupporters) },
     }) {
         auto spr = ButtonSprite::create(std::get<1>(pair), "goldFont.fnt", "GJ_button_05.png", .8f);
@@ -169,15 +170,15 @@ bool AboutBEPopup::init() {
         CCSprite::createWithSpriteFrameName("geode.loader/github.png"),
         this, menu_selector(AboutBEPopup::onDevLink)
     );
-    ghBtn->setUserObject(CCString::create("https://github.com/HJfod/BetterEdit"));
+    ghBtn->setUserObject(CCString::create("https://github.com/asd6974511-dotcom/AapeachEdit"));
     linksMenu->addChild(ghBtn);
 
-    auto dcBtn = CCMenuItemSpriteExtra::create(
-        CCSprite::createWithSpriteFrameName("gj_discordIcon_001.png"),
+    auto upstreamBtn = CCMenuItemSpriteExtra::create(
+        CCSprite::createWithSpriteFrameName("GJ_infoIcon_001.png"),
         this, menu_selector(AboutBEPopup::onDevLink)
     );
-    dcBtn->setUserObject(CCString::create("https://discord.gg/8ADhXvxjZG"));
-    linksMenu->addChild(dcBtn);
+    upstreamBtn->setUserObject(CCString::create("https://github.com/HJfod/BetterEdit"));
+    linksMenu->addChild(upstreamBtn);
 
     linksMenu->setLayout(RowLayout::create());
     m_mainLayer->addChildAtPosition(linksMenu, Anchor::Bottom, ccp(0, 7));
@@ -206,12 +207,9 @@ void AboutBEPopup::onClose(CCObject* sender) {
 
 void AboutBEPopup::onSupport(CCObject*) {
     createQuickPopup(
-        "Support BetterEdit",
-        "The <cp>Supporter Perks</c> for BetterEdit are <co>about to be "
-        "discontinued</c> as my financial situation has gotten better and "
-        "<cj>I don't want to paywall features</c>. If you still want to support the mod "
-        "and donate a thank you, feel free to do so, but be aware that the only "
-        "perk I can offer is your name in the Supporters List!",
+        "Legacy BetterEdit Support",
+        "Geometry Dash account ID and license details are sent to the original BetterEdit service "
+        "when you activate a legacy license. Background profile sync is a separate opt-in setting.",
         "OK", "Activate Existing License",
         380,
         [](auto, bool btn2) {
@@ -228,14 +226,14 @@ void AboutBEPopup::onSupporters(CCObject*) {
 void AboutBEPopup::onSuggestFeature(CCObject*) {
     createQuickPopup(
         "Suggest a Feature",
-        "If you have an idea for a new BetterEdit feature, please open an "
+        "If you have an idea for a new AapeachEdit feature, please open an "
         "Issue on the <cy>Github</c> with the <cp>Suggestion</c> label!\n\n"
         "Note that you need a <cb>Github Account</c> to post Issues.",
         "Cancel", "Open Github",
         340.f,
         [](auto, bool btn2) {
             if (btn2) {
-                web::openLinkInBrowser("https://github.com/HJfod/BetterEdit/issues/new/choose");
+                web::openLinkInBrowser("https://github.com/asd6974511-dotcom/AapeachEdit/issues/new/choose");
             }
         }
     );
@@ -244,14 +242,14 @@ void AboutBEPopup::onSuggestFeature(CCObject*) {
 void AboutBEPopup::onReportBug(CCObject*) {
     createQuickPopup(
         "Report a Bug",
-        "If you have encountered a bug with BetterEdit, please open an "
+        "If you have encountered a bug with AapeachEdit, please open an "
         "Issue on the <cy>Github</c>!\n\n"
         "Note that you need a <cb>Github Account</c> to post Issues.",
         "Cancel", "Open Github",
         340.f,
         [](auto, bool btn2) {
             if (btn2) {
-                web::openLinkInBrowser("https://github.com/HJfod/BetterEdit/issues/new/choose");
+                web::openLinkInBrowser("https://github.com/asd6974511-dotcom/AapeachEdit/issues/new/choose");
             }
         }
     );

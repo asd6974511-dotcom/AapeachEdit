@@ -6,3 +6,6 @@ pro/
 resources/images/support-popup.png
 swipe-vscode/
 .cache/
+build-dependencies/
+__pycache__/
+*.geode

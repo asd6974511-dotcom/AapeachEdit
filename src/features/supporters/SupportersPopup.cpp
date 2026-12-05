@@ -1,3 +1,7 @@
+// Modified for AapeachEdit by Aapeach on 2026-12-05. See MODIFICATIONS.md.
+#ifdef _MSC_VER
+#pragma optimize("", off)
+#endif
 #include "SupportersPopup.hpp"
 #include <Geode/ui/General.hpp>
 #include <Geode/binding/ProfilePage.hpp>

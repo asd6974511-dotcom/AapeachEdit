@@ -1,5 +1,8 @@
+// Modified for AapeachEdit by Aapeach on 2026-12-05. See MODIFICATIONS.md.
+#include <unordered_map>
 #include "QuickSave.hpp"
 #include <Geode/modify/EditorPauseLayer.hpp>
+#include <Geode/modify/LevelEditorLayer.hpp>
 #include <Geode/modify/GManager.hpp>
 #include <Geode/modify/MenuLayer.hpp>
 #include <Geode/binding/LocalLevelManager.hpp>
@@ -41,6 +44,7 @@ void createAutoSave(LevelEditorLayer* lel) {
 }
 
 static bool SKIP_NEXT_LLM_SAVE = false;
+static bool SAVING_QUICK_SAVE_FALLBACK = false;
 class $modify(GManager) {
 	$override
 	bool save(bool async) {
@@ -51,37 +55,42 @@ class $modify(GManager) {
 		}
         bool ok = GManager::save(async);
         // If we have succesfully saved local levels, we can delete the temp quick save directory
-        if (ok && isLLM) {
+        if (ok && isLLM && !SAVING_QUICK_SAVE_FALLBACK) {
             (void)asp::fs::removeDirAll(getQuickSaveDir(), false);
             (void)asp::fs::removeDirAll(getAutoSaveDir(), false);
         }
         return ok;
 	}
 };
-class $modify(EditorPauseLayer) {
+class $modify(LevelEditorLayer) {
     $override
-    void saveLevel() {
-        // If quicksaving is disabled, save normally
-        // In any case we need to still run the rest of `saveLevel` to have GD 
-        // update the level state but for quicksave we just skip the function 
-        // saving CCLocalLevels 
-        SKIP_NEXT_LLM_SAVE = Mod::get()->template getSettingValue<bool>("quick-save") || CREATING_AUTO_SAVE;
-        EditorPauseLayer::saveLevel();
+    bool saveLevel() {
+        const bool autoSave = std::exchange(CREATING_AUTO_SAVE, false);
+        const bool quickSave = Mod::get()->getSettingValue<bool>("quick-save");
+        SKIP_NEXT_LLM_SAVE = quickSave || autoSave;
+        const bool saved = LevelEditorLayer::saveLevel();
+        SKIP_NEXT_LLM_SAVE = false;
 
-        auto dir = CREATING_AUTO_SAVE ? getAutoSaveDir() : getQuickSaveDir();
-        CREATING_AUTO_SAVE = false;
-
-        // Save to individual file regardless as a backup if saving crashes
+        auto dir = autoSave ? getAutoSaveDir() : getQuickSaveDir();
         (void)file::createDirectoryAll(dir);
-        auto res = gmd::exportLevelAsGmd(
-            m_editorLayer->m_level,
-            be::gmdPath(dir / fmt::format("{}.gmd", EditorIDs::getID(m_editorLayer->m_level)))
+        auto backup = gmd::exportLevelAsGmd(
+            m_level,
+            be::gmdPath(dir / fmt::format("{}.gmd", EditorIDs::getID(m_level)))
         );
-        if (!res) {
-            log::error("Unable to save level '{}': {}", m_editorLayer->m_level->m_levelName, res.unwrapErr());
-        }
-    }
+        if (backup) return saved;
 
+        log::error("Unable to write recovery file for {}: {}", m_level->m_levelName, backup.unwrapErr());
+        if (autoSave) return false;
+        if (!quickSave || !saved) return saved;
+
+        // Keep recovery files for other levels when this level falls back to a disk save.
+        SAVING_QUICK_SAVE_FALLBACK = true;
+        const bool fallbackSaved = LocalLevelManager::get()->save(false);
+        SAVING_QUICK_SAVE_FALLBACK = false;
+        return fallbackSaved;
+    }
+};
+class $modify(EditorPauseLayer) {
     $override
     void FLAlert_Clicked(FLAlertLayer* fl, bool btn2) {
         if (be::isViewOnlyEditor(m_editorLayer)) {
@@ -128,16 +137,17 @@ class $modify(MenuLayer) {
         }
         CHECKED_CRASHDATA = true;
 
-        restoreCrashData(getAutoSaveDir());
+        std::unordered_map<int, GJGameLevel*> restoredLevels;
+        restoreCrashData(getAutoSaveDir(), restoredLevels);
 
         // Important: Load Quick Saved crash data *after* autosaved crash data, 
         // as quick saved data is always more up-to-date
-        restoreCrashData(getQuickSaveDir());
+        restoreCrashData(getQuickSaveDir(), restoredLevels);
         
         return true;
     }
 
-    static void restoreCrashData(asp::fs::PathView path) {
+    static void restoreCrashData(asp::fs::PathView path, std::unordered_map<int, GJGameLevel*>& restoredLevels) {
         for (auto file : file::readDirectory(path).unwrapOrDefault()) {
             auto data = gmd::importGmdAsLevel(be::gmdPath(file));
             if (!data) continue;
@@ -146,13 +156,15 @@ class $modify(MenuLayer) {
             auto num = numFromString<int>(std::string(file.stem().value_or("")));
             if (!num) continue;
 
-            // Restore existing level
-            if (auto level = EditorIDs::getLevelByID(*num)) {
+            auto [entry, firstFile] = restoredLevels.try_emplace(*num, nullptr);
+            if (firstFile) entry->second = EditorIDs::getLevelByID(*num);
+            if (auto level = entry->second) {
                 level->m_levelString = imported->m_levelString;
                 log::info("Restored crash data for {}", level->m_levelName);
             }
             else {
                 LocalLevelManager::get()->m_localLevels->insertObject(imported, 0);
+                entry->second = imported;
                 log::info("Restored crashed level {}", imported->m_levelName);
             }
         }

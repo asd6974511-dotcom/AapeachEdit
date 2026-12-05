@@ -1,20 +1,25 @@
+// Modified for AapeachEdit by Aapeach on 2026-12-05. See MODIFICATIONS.md.
+#include <utils/UIDiagnostics.hpp>
 #include <Geode/modify/EditButtonBar.hpp>
 #include <Geode/modify/EditorUI.hpp>
 #include <Geode/binding/CCMenuItemSpriteExtra.hpp>
 #include <Geode/binding/GameManager.hpp>
 #include <Geode/utils/cocos.hpp>
 #include <utils/Editor.hpp>
-// Editor Tab API is optional here: if CI / the dependency does not provide the 
-// header, the custom edit menu is simply left out and only the extra move 
-// buttons are added to the normal edit button bar
-#if __has_include(<alphalaneous.editortab_api/include/EditorTabAPI.hpp>)
-    #include <alphalaneous.editortab_api/include/EditorTabAPI.hpp>
-    #define BE_HAS_EDITORTAB_API 1
-#endif
+#include <alphalaneous.editortab_api/API.hpp>
 
 using namespace geode::prelude;
 
 static constexpr size_t MOVE_MENU_GROUPS_PER_PAGE = 4;
+
+static alpha::editor_tabs::EditorTab* getEditTabNode() {
+    if (auto editMode = alpha::editor_tabs::getMode(alpha::editor_tabs::Edit)) {
+        if (auto editTab = editMode->getTab("edit")) {
+            return editTab->getNode();
+        }
+    }
+    return nullptr;
+}
 
 class MoveGroup : public CCMenu {
 protected:
@@ -47,7 +52,7 @@ protected:
         this->addChildAtPosition(right, Anchor::Right,  ccp(-10, 0));
 
         if (!name.empty()) {
-            auto label = CCLabelBMFont::create(name.c_str(), "bigFont.fnt");
+            auto label = geode::Label::create(name.c_str(), "bigFont.fnt");
             label->setScale(.25f);
             this->addChildAtPosition(label, Anchor::Top, ccp(0, 10));
         }
@@ -73,7 +78,6 @@ public:
     }
 };
 
-#ifdef BE_HAS_EDITORTAB_API
 class CustomEditMenu : public CCNode {
 protected:
     EditorUI* m_editorUI;
@@ -107,6 +111,8 @@ protected:
         m_groupPageControlsMenu->ignoreAnchorPointForPosition(false);
         m_groupPageControlsMenu->setAnchorPoint(ccp(.5f, .5f));
         m_groupPageControlsMenu->setContentSize(m_obContentSize);
+        m_groupPageControlsMenu->setID("move-page-controls"_spr);
+        m_groupPageControlsMenu->setVisible(false);
 
         auto groupLastPageSpr = CCSprite::createWithSpriteFrameName("GJ_arrow_02_001.png");
         groupLastPageSpr->setScale(.5f);
@@ -114,6 +120,7 @@ protected:
             groupLastPageSpr, this, menu_selector(CustomEditMenu::onMovePage)
         );
         groupLastPageBtn->setTag(-1);
+        groupLastPageBtn->setID("previous-move-page"_spr);
         m_groupPageControlsMenu->addChildAtPosition(groupLastPageBtn, Anchor::Left, ccp(10, 0));
 
         auto groupNextPageSpr = CCSprite::createWithSpriteFrameName("GJ_arrow_02_001.png");
@@ -123,6 +130,7 @@ protected:
             groupNextPageSpr, this, menu_selector(CustomEditMenu::onMovePage)
         );
         groupNextPageBtn->setTag(1);
+        groupNextPageBtn->setID("next-move-page"_spr);
         m_groupPageControlsMenu->addChildAtPosition(groupNextPageBtn, Anchor::Right, ccp(-10, 0));
 
         this->addChildAtPosition(m_groupPageControlsMenu, Anchor::Center, ccp(0, 10));
@@ -141,7 +149,7 @@ protected:
     }
 
     void onMovePage(CCObject* sender) {
-        if (m_groups.empty()) return;
+        if (m_groups.size() <= MOVE_MENU_GROUPS_PER_PAGE) return;
         auto lastPage = (m_groups.size() - 1) / MOVE_MENU_GROUPS_PER_PAGE;
         if (sender->getTag() > 0) {
             m_movePage = m_movePage < lastPage ? m_movePage + 1 : 0;
@@ -152,6 +160,7 @@ protected:
         this->updatePage();
     }
     void updatePage() {
+        m_groupPageControlsMenu->setVisible(m_groups.size() > MOVE_MENU_GROUPS_PER_PAGE);
         // Just in case updateButtonLayout() somehow removes some groups, these 
         // make sure there's no crash
         if (m_groups.empty()) return;
@@ -204,19 +213,22 @@ public:
     }
 
     void updateMenu(bool show = true) {
-        // The edit button bar may not exist (yet) depending on GD / editor tab 
-        // API version, don't crash in that case
-        if (!m_editorUI->m_editButtonBar) {
+        auto editTabNode = getEditTabNode();
+
+        auto editMode = alpha::editor_tabs::getMode(alpha::editor_tabs::Edit);
+        if (!show || !editMode || alpha::editor_tabs::getCurrentMode() != editMode ||
+            editMode->getCurrentTab() != editMode->getTab("edit")) {
             this->setVisible(false);
             return;
         }
 
-        // Hide the original
-        m_editorUI->m_editButtonBar->setVisible(false);
-
-        // If we're not showing, we don't need to update the menu layout, just return
-        if (!show || alpha::editor_tabs::getCurrentMode() != Ok(alpha::editor_tabs::EDIT)) {
-            this->setVisible(false);
+        CCArray* sourceItems = nullptr;
+        if (m_editorUI->m_editButtonBar) {
+            sourceItems = m_editorUI->m_editButtonBar->m_buttonArray;
+        } else if (editTabNode) {
+            sourceItems = editTabNode->getItems();
+        }
+        if (!sourceItems) {
             return;
         }
 
@@ -234,7 +246,7 @@ public:
         };
         
         // Move all buttons from the normal edit button bar to this one
-        for (auto btn : CCArrayExt<CCMenuItemSpriteExtra*>(m_editorUI->m_editButtonBar->m_buttonArray)) {
+        for (auto btn : CCArrayExt<CCMenuItemSpriteExtra*>(sourceItems)) {
             auto ref = Ref(btn);
             btn->removeFromParent();
 
@@ -284,7 +296,18 @@ public:
 
         this_group_has_already_been_handled_fully_before:;
         }
-        m_editorUI->m_editButtonBar->m_buttonArray->removeAllObjects();
+        sourceItems->removeAllObjects();
+        if (!m_editorUI->m_editButtonBar && editTabNode) {
+            editTabNode->reloadAllItems();
+        }
+
+        if (m_editorUI->m_editButtonBar) {
+            m_editorUI->m_editButtonBar->setVisible(false);
+        } else {
+            editTabNode->setVisible(false);
+        }
+
+        if (m_editorUI->m_dpadMoveNode) m_editorUI->m_dpadMoveNode->setVisible(false);
 
         // Group up move buttons
         for (auto [modID, group] : std::move(groups)) {
@@ -301,6 +324,10 @@ public:
                     case hash("quarter-button"): name = "1/4";   break;
                     case hash("eighth-button"):  name = "1/8";   break;
                     case hash("unit-button"):    name = "Pixel"; break;
+                    case hash("small-button"):   name = "1/15"; break;
+                    case hash("tiny-button"):    name = "1/60"; break;
+                    case hash("grid-button"):    name = "1";     break;
+                    case hash("large-button"):   name = "5";     break;
                     default: break;
                 }
                 auto created = MoveGroup::create(name, up, down, left, right);
@@ -323,12 +350,39 @@ public:
         m_bottomRow->updateLayout();
 
         this->setVisible(true);
-        this->setScale(m_editorUI->m_editButtonBar->getScale());
+        if (m_editorUI->m_editButtonBar) {
+            this->setScale(m_editorUI->m_editButtonBar->getScale());
+        } else if (editTabNode) {
+            this->setScale(editTabNode->getScale());
+        }
     }
 };
-#endif
 
 class $modify(MoreButtonsUI, EditorUI) {
+    static void onModify(auto& self) {
+        for (auto hook : {"EditorUI::updateButtons", "EditorUI::toggleMode", "EditorUI::showUI"}) {
+            (void)self.setHookPriorityAfterPost(hook, "alphalaneous.editortab_api");
+        }
+    }
+
+    $override
+    void updateButtons() {
+        EditorUI::updateButtons();
+        this->hideReopenedDpad(0.f);
+    }
+
+    $override
+    void toggleMode(CCObject* sender) {
+        EditorUI::toggleMode(sender);
+        this->hideReopenedDpad(0.f);
+    }
+
+    $override
+    void showUI(bool show) {
+        EditorUI::showUI(show);
+        this->hideReopenedDpad(0.f);
+    }
+
     $override
     bool init(LevelEditorLayer* editor) {
         if (!EditorUI::init(editor))
@@ -336,6 +390,15 @@ class $modify(MoreButtonsUI, EditorUI) {
         
         // The reason this is all done in init() rather than createMoveMenu() 
         // is that we want NodeIDs to have added the IDs first
+
+        // The vanilla D-pad handles these steps separately from the Edit tab.
+        const bool replaceDpad = m_dpadMoveNode && Mod::get()->getSettingValue<bool>("new-edit-menu");
+        if (replaceDpad) {
+            this->addMoveButton("move-up-half-button"_spr, "edit_upBtn5_001.png", EditCommand::HalfUp);
+            this->addMoveButton("move-down-half-button"_spr, "edit_downBtn5_001.png", EditCommand::HalfDown);
+            this->addMoveButton("move-left-half-button"_spr, "edit_leftBtn5_001.png", EditCommand::HalfLeft);
+            this->addMoveButton("move-right-half-button"_spr, "edit_rightBtn5_001.png", EditCommand::HalfRight);
+        }
 
         this->addMoveButton("move-up-quarter-button"_spr,    "edit_upBtn5_001.png",    EditCommandExt::QuarterUp);
         this->addMoveButton("move-down-quarter-button"_spr,  "edit_downBtn5_001.png",  EditCommandExt::QuarterDown);
@@ -352,37 +415,96 @@ class $modify(MoreButtonsUI, EditorUI) {
         this->addMoveButton("move-left-unit-button"_spr,  "edit_leftBtn_001.png",  EditCommandExt::UnitLeft);
         this->addMoveButton("move-right-unit-button"_spr, "edit_rightBtn_001.png", EditCommandExt::UnitRight);
 
+        if (replaceDpad) {
+            this->addMoveButton("move-up-tiny-button"_spr, "edit_upBtn5_001.png", EditCommand::TinyUp);
+            this->addMoveButton("move-down-tiny-button"_spr, "edit_downBtn5_001.png", EditCommand::TinyDown);
+            this->addMoveButton("move-left-tiny-button"_spr, "edit_leftBtn5_001.png", EditCommand::TinyLeft);
+            this->addMoveButton("move-right-tiny-button"_spr, "edit_rightBtn5_001.png", EditCommand::TinyRight);
+
+            this->addMoveButton("move-up-small-button"_spr, "edit_upBtn5_001.png", EditCommand::SmallUp);
+            this->addMoveButton("move-down-small-button"_spr, "edit_downBtn5_001.png", EditCommand::SmallDown);
+            this->addMoveButton("move-left-small-button"_spr, "edit_leftBtn5_001.png", EditCommand::SmallLeft);
+            this->addMoveButton("move-right-small-button"_spr, "edit_rightBtn5_001.png", EditCommand::SmallRight);
+
+            this->addMoveButton("move-up-grid-button"_spr, "edit_upBtn5_001.png", EditCommand::Up);
+            this->addMoveButton("move-down-grid-button"_spr, "edit_downBtn5_001.png", EditCommand::Down);
+            this->addMoveButton("move-left-grid-button"_spr, "edit_leftBtn5_001.png", EditCommand::Left);
+            this->addMoveButton("move-right-grid-button"_spr, "edit_rightBtn5_001.png", EditCommand::Right);
+
+            this->addMoveButton("move-up-large-button"_spr, "edit_upBtn5_001.png", EditCommand::BigUp);
+            this->addMoveButton("move-down-large-button"_spr, "edit_downBtn5_001.png", EditCommand::BigDown);
+            this->addMoveButton("move-left-large-button"_spr, "edit_leftBtn5_001.png", EditCommand::BigLeft);
+            this->addMoveButton("move-right-large-button"_spr, "edit_rightBtn5_001.png", EditCommand::BigRight);
+
+        }
+
         if (m_editButtonBar) {
             m_editButtonBar->reloadItems(
                 GameManager::get()->getIntGameVariable("0049"),
                 GameManager::get()->getIntGameVariable("0050")
             );
-        }
-        else {
-            log::warn("EditorUI::m_editButtonBar is null, skipping extra move buttons");
+        } else if (auto editTabNode = getEditTabNode()) {
+            editTabNode->reloadAllItems();
         }
 
-#ifdef BE_HAS_EDITORTAB_API
+        log::info("EditorUI::init: movement controls, vanilla bar={}, API Edit tab={}", m_editButtonBar != nullptr, getEditTabNode() != nullptr);
+
         // Create the custom edit menu
         (void)CustomEditMenu::get(this, true);
 
-        alpha::editor_tabs::addTabSwitchCallback([this](ZStringView) {
-            if (auto menu = CustomEditMenu::get(this)) {
-                menu->updateMenu();
+        if (auto editMode = alpha::editor_tabs::getMode(alpha::editor_tabs::Edit)) {
+            this->addEventListener(alpha::editor_tabs::Mode::SwitchModeEvent(editMode), [this](bool shown) {
+                if (auto menu = this->getChildByID("custom-move-menu"_spr)) {
+                    static_cast<CustomEditMenu*>(menu)->updateMenu(shown);
+                }
+            });
+            if (auto editTab = editMode->getTab("edit")) {
+                this->addEventListener(alpha::editor_tabs::Tab::UpdateTabVisibilityEvent(editTab),
+                    [this](alpha::editor_tabs::EditorTab*, bool shown) {
+                        if (shown && m_dpadMoveNode && this->getChildByID("custom-move-menu"_spr)) {
+                            this->scheduleOnce(schedule_selector(MoreButtonsUI::hideReopenedDpad), 0.f);
+                        }
+                    });
+                this->addEventListener(alpha::editor_tabs::Tab::SwitchTabEvent(editTab), [this](bool shown) {
+                    if (auto menu = this->getChildByID("custom-move-menu"_spr)) {
+                        static_cast<CustomEditMenu*>(menu)->updateMenu(shown);
+                    }
+                });
             }
-        });
-#endif
-
+        }
+        if (auto viewMode = alpha::editor_tabs::getMode(alpha::editor_tabs::View)) {
+            this->addEventListener(alpha::editor_tabs::Mode::SwitchModeEvent(viewMode), [this](bool shown) {
+                if (shown) {
+                    if (auto menu = this->getChildByID("custom-move-menu"_spr)) menu->setVisible(false);
+                }
+            });
+        }
+        
+        this->scheduleOnce(schedule_selector(MoreButtonsUI::traceEditorUI), 0.f);
         return true;
     }
 
+    void hideReopenedDpad(float) {
+        // Editor Tab API updates its special panels after tab visibility listeners run.
+        auto panel = this->getChildByID("custom-move-menu"_spr);
+        if (m_dpadMoveNode && panel && panel->isVisible()) {
+            m_dpadMoveNode->setVisible(false);
+        }
+    }
+
+    void traceEditorUI(float) {
+        be::traceUI(this, "MoreButtonsUI::init / editor post-init");
+    }
+
     void addMoveButton(const char* id, const char* spr, EditCommand command) {
-        if (!m_editButtonBar || !m_editButtonBar->m_buttonArray) return;
         auto btn = this->getSpriteButton(spr, menu_selector(MoreButtonsUI::onMyMoveObject), nullptr, .9f);
-        if (!btn) return;
         btn->setID(id);
         btn->setTag(static_cast<int>(command));
-        m_editButtonBar->m_buttonArray->addObject(btn);
+        if (m_editButtonBar) {
+            m_editButtonBar->m_buttonArray->addObject(btn);
+        } else if (auto editTabNode = getEditTabNode()) {
+            editTabNode->addItem(btn);
+        }
     }
 
     // EditorUI::moveObjectCall was resolving to the wrong callback for some reason
@@ -390,7 +512,6 @@ class $modify(MoreButtonsUI, EditorUI) {
         this->moveObjectCall(static_cast<EditCommand>(sender->getTag()));
     }
 
-#ifdef BE_HAS_EDITORTAB_API
     $override
     void resetUI() {
         EditorUI::resetUI();
@@ -398,10 +519,8 @@ class $modify(MoreButtonsUI, EditorUI) {
             menu->updateMenu();
         }
     }
-#endif
 };
 
-#ifdef BE_HAS_EDITORTAB_API
 class $modify(EditButtonBar) {
     $override
     void loadFromItems(CCArray* items, int r, int c, bool unkBool) {
@@ -413,4 +532,3 @@ class $modify(EditButtonBar) {
         }
     }
 };
-#endif

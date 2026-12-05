@@ -1,3 +1,7 @@
+// Modified for AapeachEdit by Aapeach on 2026-12-05. See MODIFICATIONS.md.
+#ifdef _MSC_VER
+#pragma optimize("", off)
+#endif
 #include "Pro.hpp"
 #include <Geode/binding/FLAlertLayer.hpp>
 #include <Geode/utils/web.hpp>

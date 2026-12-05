@@ -1,3 +1,4 @@
+// Modified for AapeachEdit by Aapeach on 2026-12-05. See MODIFICATIONS.md.
 #include <Geode/DefaultInclude.hpp>
 
 #ifdef GEODE_IS_DESKTOP
@@ -5,6 +6,7 @@
 #include <Geode/modify/EditorUI.hpp>
 #include <Geode/binding/EditButtonBar.hpp>
 #include <Geode/binding/GameManager.hpp>
+#include <Geode/binding/LocalLevelManager.hpp>
 #include <Geode/ui/Notification.hpp>
 #include <utils/Editor.hpp>
 #include <utils/HolyUB.hpp>
@@ -81,19 +83,19 @@ struct $modify(EditorUI) {
         });
 
         this->defineKeybind("keybind-save-level", [this]() {
-            // Prevent spamming Ctrl + S
-            static std::chrono::time_point<std::chrono::system_clock> LAST_USED = std::chrono::system_clock::now();
-            auto lastUsed = LAST_USED;
-            auto now = LAST_USED = std::chrono::system_clock::now();
-            if (now - lastUsed < std::chrono::seconds(2)) {
-                return;
-            }
-            
+            using Clock = std::chrono::steady_clock;
+            static std::optional<Clock::time_point> lastAttempt;
+            const auto now = Clock::now();
+            if (lastAttempt && now - *lastAttempt < std::chrono::seconds(2)) return;
+            lastAttempt = now;
+
             if (m_editorLayer->m_playbackMode != PlaybackMode::Not) {
                 this->onStopPlaytest(nullptr);
             }
-            fakeEditorPauseLayer(m_editorLayer)->saveLevel();
-            Notification::create("Level saved", NotificationIcon::Success)->show();
+            LocalLevelManager::get()->waitForSave(30.0);
+            const bool saved = m_editorLayer->saveLevel();
+            Notification::create(saved ? "Level saved" : "Level save failed",
+                saved ? NotificationIcon::Success : NotificationIcon::Error)->show();
         });
         this->defineKeybind("keybind-pause-resume-playtest", [this]() {
             // LevelEditorLayer::onPausePlaytest is inlined at least on Windows 
@@ -104,25 +106,33 @@ struct $modify(EditorUI) {
         });
 
         this->defineKeybind("keybind-build-helper", [this]() {
-            fakeEditorPauseLayer(m_editorLayer)->onBuildHelper(nullptr);
+            if (auto pause = EditorPauseLayer::create(m_editorLayer)) {
+                if (auto btn = typeinfo_cast<CCMenuItem*>(pause->querySelector("build-helper-button"))) {
+                    btn->activate();
+                }
+            }
         });
         this->defineKeybind("keybind-create-loop", [this]() {
-            fakeEditorPauseLayer(m_editorLayer)->onCreateLoop(nullptr);
+            if (auto pause = EditorPauseLayer::create(m_editorLayer)) {
+                if (auto btn = typeinfo_cast<CCMenuItem*>(pause->querySelector("create-loop-button"))) {
+                    btn->activate();
+                }
+            }
         });
         this->defineKeybind("keybind-align-x", [this]() {
-            fakeEditorPauseLayer(m_editorLayer)->onAlignX(nullptr);
+            this->alignObjects(this->getSelectedObjects(), false);
         });
         this->defineKeybind("keybind-align-y", [this]() {
-            fakeEditorPauseLayer(m_editorLayer)->onAlignY(nullptr);
+            this->alignObjects(this->getSelectedObjects(), true);
         });
         this->defineKeybind("keybind-select-all", [this]() {
-            fakeEditorPauseLayer(m_editorLayer)->onSelectAll(nullptr);
+            this->selectAll();
         });
         this->defineKeybind("keybind-select-all-left", [this]() {
-            fakeEditorPauseLayer(m_editorLayer)->onSelectAllLeft(nullptr);
+            this->selectAllWithDirection(true);
         });
         this->defineKeybind("keybind-select-all-right", [this]() {
-            fakeEditorPauseLayer(m_editorLayer)->onSelectAllRight(nullptr);
+            this->selectAllWithDirection(false);
         });
 
         this->defineKeybind("keybind-move-obj-half-left", [this] {

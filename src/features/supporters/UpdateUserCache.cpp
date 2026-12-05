@@ -1,3 +1,7 @@
+// Modified for AapeachEdit by Aapeach on 2026-12-05. See MODIFICATIONS.md.
+#ifdef _MSC_VER
+#pragma optimize("", off)
+#endif
 #include <features/supporters/Pro.hpp>
 #include <server/Server.hpp>
 #include <Geode/modify/MenuLayer.hpp>
@@ -12,7 +16,7 @@ class $modify(MenuLayer) {
         if (!MenuLayer::init())
             return false;
         
-        if (!HAS_PRO()) {
+        if (!Mod::get()->getSettingValue<bool>("legacy-supporter-sync") || !HAS_PRO()) {
             return true;
         }
 

@@ -1,3 +1,5 @@
+// Modified for AapeachEdit by Aapeach on 2026-12-05. See MODIFICATIONS.md.
+#include <utils/UIDiagnostics.hpp>
 #include <Geode/modify/EditorPauseLayer.hpp>
 #include <Geode/ui/BasedButtonSprite.hpp>
 #include <Geode/binding/GameToolbox.hpp>
@@ -33,7 +35,7 @@ class $modify(AboutBEPauseLayer, EditorPauseLayer) {
         auto menu = getAboutMenu(this);
         if (!menu) return true;
 
-        auto spr = CCSprite::createWithSpriteFrameName("be-button.png"_spr);
+        auto spr = CCSprite::createWithSpriteFrameName("ae-button.png"_spr);
         spr->setScale(.92f);
         auto btn = CCMenuItemSpriteExtra::create(
             spr, this, menu_selector(AboutBEPauseLayer::onAbout)
@@ -71,7 +73,12 @@ class $modify(AboutBEPauseLayer, EditorPauseLayer) {
             ));
         }
         
+        this->scheduleOnce(schedule_selector(AboutBEPauseLayer::tracePauseUI), 0.f);
         return true;
+    }
+
+    void tracePauseUI(float) {
+        be::traceUI(this, "AboutBEPauseLayer::init / pause post-init");
     }
 
     void markButtonAsHighlighted() {
@@ -97,5 +104,152 @@ class $modify(AboutBEPauseLayer, EditorPauseLayer) {
 
     void onAbout(CCObject*) {
         AboutBEPopup::create()->show();
+    }
+};
+
+#include <alphalaneous.editortab_api/API.hpp>
+#include <Geode/modify/MenuLayer.hpp>
+#include <Geode/binding/GJGameLevel.hpp>
+#include <Geode/binding/LevelEditorLayer.hpp>
+#include <Geode/binding/EditorUI.hpp>
+#include <Geode/binding/GameObject.hpp>
+#include <cvolton.level-id-api/EditorIDs.hpp>
+#include <hjfod.gmd-api/include/GMD.hpp>
+#include <utils/BEMenuItemToggler.hpp>
+#include <utils/GmdPath.hpp>
+
+class $modify(AapeachEditUITestMenu, MenuLayer) {
+    $override
+    bool init() {
+        if (!MenuLayer::init()) return false;
+        static bool started = false;
+        if (!started && Loader::get()->getLaunchFlag("aapeachedit-ui-test")) {
+            started = true;
+            this->scheduleOnce(schedule_selector(AapeachEditUITestMenu::openTestEditor), 1.f);
+        }
+        return true;
+    }
+
+    static void testLdmToggle(EditorUI* ui) {
+        auto mode = alpha::editor_tabs::getMode(alpha::editor_tabs::View);
+        auto tab = mode ? mode->getTab("view"_spr) : nullptr;
+        auto node = tab ? tab->getNode() : nullptr;
+        if (!node) return;
+        mode->switchTab(tab);
+
+        CCMenuItemSpriteExtra* button = nullptr;
+        for (auto item : CCArrayExt<CCNode*>(node->getItems())) {
+            if (item->getID() == "hide-ldm-button"_spr) {
+                button = typeinfo_cast<CCMenuItemSpriteExtra*>(item);
+                break;
+            }
+        }
+        if (!button) return;
+
+        auto editor = ui->m_editorLayer;
+        auto visible = editor->createObject(1, {30, 30}, true);
+        auto hidden = editor->createObject(1, {60, 30}, true);
+        auto regular = editor->createObject(1, {90, 30}, true);
+        if (!visible || !hidden || !regular) return;
+        visible->m_isHighDetail = true;
+        hidden->m_isHighDetail = true;
+
+        auto mod = Mod::get();
+        auto original = mod->getSavedValue("hide-ldm", false);
+        if (original) button->activate();
+        visible->setVisible(true);
+        hidden->setVisible(false);
+        regular->setVisible(true);
+
+        button->activate();
+        const bool enabled = mod->getSavedValue("hide-ldm", false) &&
+            !visible->isVisible() && !hidden->isVisible() && regular->isVisible();
+        button->activate();
+        const bool restored = !mod->getSavedValue("hide-ldm", false) &&
+            visible->isVisible() && !hidden->isVisible() && regular->isVisible();
+        if (original) button->activate();
+        log::info("[ldm-test] hide={}, restore={}, original setting restored={}",
+            enabled, restored, mod->getSavedValue("hide-ldm", false) == original);
+    }
+
+    static void auditEditorControls(EditorUI* ui) {
+        auto view = alpha::editor_tabs::getMode(alpha::editor_tabs::View);
+        auto tab = view ? view->getTab("view"_spr) : nullptr;
+        if (!tab || !tab->getNode()) return;
+        view->switchTab(tab);
+        unsigned index = 0;
+        for (auto item : CCArrayExt<CCNode*>(tab->getNode()->getItems())) {
+            auto toggle = typeinfo_cast<BEMenuItemToggler*>(item);
+            if (!toggle) continue;
+            toggle->updateState();
+            const bool before = toggle->m_getter();
+            toggle->activate();
+            const bool changed = toggle->m_getter() != before;
+            toggle->activate();
+            const bool restored = toggle->m_getter() == before;
+            toggle->updateState();
+            log::info("[control-audit] view {} changed={} restored={}", ++index, changed, restored);
+        }
+
+        alpha::editor_tabs::switchMode(alpha::editor_tabs::Edit);
+        auto object = ui->m_editorLayer->createObject(1, {150, 150}, true);
+        auto panel = ui->getChildByID("custom-move-menu"_spr);
+        if (!object || !panel) return;
+        ui->selectObject(object, false);
+        for (auto size : {"half", "quarter", "eighth", "unit", "small", "grid", "large", "tiny"}) {
+            for (auto direction : {"up", "down", "left", "right"}) {
+                auto id = fmt::format("{}/move-{}-{}-button", Mod::get()->getID(), direction, size);
+                auto button = typeinfo_cast<CCMenuItemSpriteExtra*>(panel->getChildByIDRecursive(id));
+                auto before = object->getPosition();
+                if (button) button->activate();
+                auto delta = object->getPosition() - before;
+                log::info("[control-audit] {} {} found={} delta=({}, {})", size, direction, button != nullptr, delta.x, delta.y);
+            }
+        }
+    }
+
+    static void auditQuickSave(LevelEditorLayer* editor) {
+        auto level = editor->m_level;
+        if (!Mod::get()->getSettingValue<bool>("quick-save")) {
+            log::warn("[save-audit] quick save is disabled");
+            return;
+        }
+        auto path = Mod::get()->getSaveDir() / "quicksave" /
+            fmt::format("{}.gmd", EditorIDs::getID(level));
+        editor->createObject(1, {210.f, 150.f}, true);
+        const bool saved = editor->saveLevel();
+        auto imported = gmd::importGmdAsLevel(be::gmdPath(path));
+        const bool contentMatched = imported &&
+            !level->m_levelString.empty() && (*imported)->m_levelString == level->m_levelString;
+        log::info("[save-audit] saved={} imported={} content-matched={}", saved, imported.isOk(), contentMatched);
+        if (imported) (void)asp::fs::removeFile(path);
+    }
+
+    void openTestEditor(float) {
+        auto level = GJGameLevel::create();
+        level->m_levelType = GJLevelType::Editor;
+        level->m_levelName = "AapeachEdit UI Test";
+        if (auto scene = LevelEditorLayer::scene(level, false)) {
+            CCDirector::get()->replaceScene(scene);
+            Loader::get()->queueInMainThread([] {
+                if (auto ui = EditorUI::get()) {
+                    for (auto id : {alpha::editor_tabs::Edit, alpha::editor_tabs::View}) {
+                        alpha::editor_tabs::switchMode(id);
+                        auto menu = ui->getChildByID("custom-move-menu"_spr);
+                        log::info("[ui-hook] test mode {}: movement panel visible={}", id, menu && menu->isVisible());
+                        be::traceUI(ui, "test mode switch");
+                    }
+                    if (Loader::get()->getLaunchFlag("aapeachedit-ldm-test")) {
+                        testLdmToggle(ui);
+                    }
+                    if (Loader::get()->getLaunchFlag("aapeachedit-control-audit")) {
+                        auditEditorControls(ui);
+                    }
+                    if (Loader::get()->getLaunchFlag("aapeachedit-save-test")) {
+                        auditQuickSave(ui->m_editorLayer);
+                    }
+                }
+            });
+        }
     }
 };

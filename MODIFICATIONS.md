@@ -1,0 +1,15 @@
+# Dated modifications
+
+On 2026-12-05, Aapeach modified this distribution from the [Wongmetu 2.2091 port](https://github.com/Wongmetu/BetterEdit-Fork-2.2091/tree/8ac4ecaf1645c9a3ccfb1bb60ba0302922478ab9), based on the [original BetterEdit source](https://github.com/HJfod/BetterEdit/tree/9035dc03d53e70a79bfcd5afd35156b7ebc8bfe4). The retained histories identify earlier changes and their authors.
+
+| Changed files | Changes dated 2026-12-05 |
+| --- | --- |
+| `CMakeLists.txt`, `mod.json` | Retargeted the manifest, dependency versions, platform selection, and local build settings. Removed absolute source paths from Clang diagnostics embedded in binaries. Declared the conflict with BetterEdit. |
+| `src/features/MoveMenu.cpp`, `src/features/ViewTab/ViewTab.cpp`, `src/features/BackToContentButton.cpp` | Adapted to the Editor Tab API and current node tree. Kept movement controls and View toggles in their own tabs and paginated movement. |
+| `src/features/ImprovedScaleAndRotate.cpp`, `src/features/NextFreeOffset.cpp`, `src/features/Keybinds.cpp` | Updated bindings and node lookups for the current editor. |
+| `src/features/backups/QuickSave.cpp` | Updated save hooks and crash recovery precedence. New recovery files follow the new mod ID. |
+| `src/features/about/AboutBEButton.cpp`, `AboutBEPopup.cpp`, `ChangelogPopup.cpp`, and `src/utils/UIDiagnostics.hpp` | Updated branding and issue links, kept attribution, and added opt-in runtime diagnostics for the port. |
+| `src/features/supporters/ActivateLicensePopup.cpp`, `MySupportPopup.cpp`, `Pro.cpp`, `Pro.hpp`, `SupportersPopup.cpp`, `UpdateUserCache.cpp`, and `src/server/Server.cpp` | Updated builds for the current SDK. Separated the license path and made legacy background sync opt-in. |
+| `logo.png`, `resources/ae-button.png`, `resources/be-button.png` | Replaced the original logo and pause-button sprite with PNGs made from the supplied profile image. |
+| `README.md`, `about.md`, `changelog.md`, `UPSTREAM-CHANGELOG.md`, `COPYING`, `NOTICE.md`, `BUILD.md`, `MODIFICATIONS.md`, `patches/` | Documented distribution, license terms, build inputs, and credits. Preserved the previous changelog as a separate document. |
+| `.github/`, `.gitignore`, `scripts/`, `BetterEdit-file-yang-diedit.zip` | Replaced the upstream CI and issue forms, removed the upstream funding shortcut and redundant source ZIP from the release tree, and added packaging scripts. |

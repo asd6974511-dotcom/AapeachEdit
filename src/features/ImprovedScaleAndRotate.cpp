@@ -1,3 +1,4 @@
+// Modified for AapeachEdit by Aapeach on 2026-12-05. See MODIFICATIONS.md.
 #include <Geode/modify/EditorUI.hpp>
 #include <Geode/modify/GJScaleControl.hpp>
 #include <Geode/modify/GJRotationControl.hpp>
@@ -371,12 +372,12 @@ class $modify(SnappableScaleControl, GJScaleControl) {
     }
     CCMenuItemToggler* getSnapLock() {
         return static_cast<CCMenuItemToggler*>(this->querySelector(
-            "hjfod.betteredit/lock-menu hjfod.betteredit/snap-lock"
+            "aapeach.aapeachedit/lock-menu aapeach.aapeachedit/snap-lock"
         ));
     }
     ToggleSnapButton* getSnapSizeBtn() {
         return static_cast<ToggleSnapButton*>(this->querySelector(
-            "hjfod.betteredit/lock-menu hjfod.betteredit/snap-lock-size"
+            "aapeach.aapeachedit/lock-menu aapeach.aapeachedit/snap-lock-size"
         ));
     }
 };
@@ -509,18 +510,18 @@ class $modify(InputRotationControl, GJRotationControl) {
     }
     CCMenuItemToggler* getSnapLock() {
         return static_cast<CCMenuItemToggler*>(this->querySelector(
-            "hjfod.betteredit/lock-menu hjfod.betteredit/snap-lock"
+            "aapeach.aapeachedit/lock-menu aapeach.aapeachedit/snap-lock"
         ));
     }
     CCMenuItemToggler* getPosLock() {
         return static_cast<CCMenuItemToggler*>(this->querySelector(
-            "hjfod.betteredit/lock-menu hjfod.betteredit/pos-lock"
+            "aapeach.aapeachedit/lock-menu aapeach.aapeachedit/pos-lock"
         ));
     }
     // todo: this should probably be a field instead for efficiency
     ToggleSnapButton* getSnapSizeBtn() {
         return static_cast<ToggleSnapButton*>(this->querySelector(
-            "hjfod.betteredit/lock-menu hjfod.betteredit/snap-lock-size"
+            "aapeach.aapeachedit/lock-menu aapeach.aapeachedit/snap-lock-size"
         ));
     }
 };
@@ -551,7 +552,7 @@ class $modify(EditorUI) {
         if (objs) {
             auto orig = static_cast<GameObject*>(objs->firstObject())->getRotation();
             m_fields->lockRotationPosition = lockPos;
-            this->rotateObjects(objs, -orig + angle, m_pivotPoint);
+            this->rotateObjects(objs, -orig + angle, m_pivotPoint, lockPos);
             m_fields->lockRotationPosition = false;
         }
     }
