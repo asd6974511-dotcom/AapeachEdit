@@ -8,6 +8,7 @@
 #include <Geode/binding/GameObject.hpp>
 #include <utils/Editor.hpp>
 #include <utils/NodeFinder.hpp>
+#include "LayerNames.hpp"
 
 using namespace geode::prelude;
 
@@ -18,6 +19,9 @@ class $modify(TypeInUI, EditorUI) {
         Ref<CCNode> layerMenu;
         Ref<CCMenuItemSpriteExtra> lockBtn;
         Ref<CCMenuItemSpriteExtra> nextFreeBtn;
+        Ref<CCMenuItemSpriteExtra> nameBtn;
+        Ref<CCLabelBMFont> nameLabel;
+        int nameLayer = std::numeric_limits<int>::min();
         float appliedShift = 0.f;
         float shiftedMenuX = 0.f;
         float labelWidth = 0.f;
@@ -98,12 +102,29 @@ class $modify(TypeInUI, EditorUI) {
         nextFreeBtn->setID("next-free-layer-button"_spr);
         extras->addChild(nextFreeBtn);
 
+        // Layer name, shown under the layer number. Tap it to rename the
+        // layer. It is not part of the layer menu's layout either, so it
+        // cannot change how the row is laid out
+        auto nameLabel = CCLabelBMFont::create("", "bigFont.fnt");
+        auto nameNode = CCNode::create();
+        nameNode->setContentSize({ 80.f, 14.f });
+        nameNode->setAnchorPoint({ .5f, .5f });
+        nameNode->addChildAtPosition(nameLabel, Anchor::Center);
+        auto nameBtn = CCMenuItemSpriteExtra::create(
+            nameNode, this, menu_selector(TypeInUI::onRenameLayer)
+        );
+        nameBtn->setID("layer-name-button"_spr);
+        nameBtn->m_scaleMultiplier = 1.1f;
+        extras->addChild(nameBtn);
+
         layerMenu->getParent()->addChild(extras, layerMenu->getZOrder());
 
         m_fields->extras = extras;
         m_fields->layerMenu = layerMenu;
         m_fields->lockBtn = lockBtn;
         m_fields->nextFreeBtn = nextFreeBtn;
+        m_fields->nameBtn = nameBtn;
+        m_fields->nameLabel = nameLabel;
 
         this->syncLayerExtras(0.f);
         this->schedule(schedule_selector(TypeInUI::syncLayerExtras));
@@ -180,6 +201,68 @@ class $modify(TypeInUI, EditorUI) {
             }
             auto pos = toExtras(first, first->boundingBox().getMinX());
             lockBtn->setPosition(pos - ccp(gap + lockBtn->getScaledContentSize().width / 2, 0));
+        }
+
+        this->syncLayerName(prevBtn, nextBtn);
+    }
+
+    void syncLayerName(CCNode* prevBtn, CCNode* nextBtn) {
+        auto nameBtn = m_fields->nameBtn.data();
+        auto nameLabel = m_fields->nameLabel.data();
+        auto label = m_currentLayerLabel;
+        if (!nameBtn || !nameLabel || !label) return;
+
+        auto layer = m_editorLayer->m_currentLayer;
+        nameBtn->setVisible(layer >= 0 && label->isVisible());
+        if (!nameBtn->isVisible()) return;
+
+        auto nameNode = nameBtn->getNormalImage();
+        if (layer != m_fields->nameLayer) {
+            m_fields->nameLayer = layer;
+            auto name = layer_names::get(m_editorLayer->m_level, layer);
+            nameLabel->setString(name.empty() ? "Name" : name.c_str());
+            nameLabel->setOpacity(name.empty() ? 70 : 255);
+            // As wide as the arrows reach, so the name stays on the row
+            auto width = nextBtn->boundingBox().getMaxX() - prevBtn->boundingBox().getMinX();
+            nameLabel->limitLabelWidth(width, .35f, .1f);
+            nameNode->setContentSize({ width, 14.f });
+            nameLabel->setPosition(ccp(width / 2, 7.f));
+            nameBtn->setContentSize(nameNode->getContentSize());
+            nameNode->setPosition(ccp(width / 2, 7.f));
+        }
+        nameLabel->setColor(label->getColor());
+
+        // Centered under the layer number, just below the arrows
+        auto extras = m_fields->extras.data();
+        auto layerMenu = label->getParent();
+        auto bottom = std::min(prevBtn->boundingBox().getMinY(), nextBtn->boundingBox().getMinY());
+        auto world = layerMenu->convertToWorldSpace(ccp(label->getPositionX(), bottom));
+        auto scale = extras->getScale();
+        auto halfHeight = nameBtn->getContentSize().height / 2 * scale;
+        // Keep it off the bottom toolbar, so its buttons still get the taps
+        auto toolbarTop = this->convertToWorldSpace(ccp(0, m_toolbarHeight)).y;
+        world.y = std::max(world.y - 2.f * scale - halfHeight, toolbarTop + 1.f + halfHeight);
+        nameBtn->setPosition(extras->convertToNodeSpace(world));
+    }
+
+    void refreshLayerName() {
+        m_fields->nameLayer = std::numeric_limits<int>::min();
+        if (auto layerMenu = m_fields->layerMenu.data()) {
+            auto prevBtn = layerMenu->getChildByID("prev-layer-button");
+            auto nextBtn = layerMenu->getChildByID("next-layer-button");
+            if (prevBtn && nextBtn) this->syncLayerName(prevBtn, nextBtn);
+        }
+    }
+
+    void onRenameLayer(CCObject*) {
+        auto layer = m_editorLayer->m_currentLayer;
+        if (layer < 0) return;
+        if (auto popup = LayerNamePopup::create(m_editorLayer->m_level, layer, [ui = WeakRef<EditorUI>(this)] {
+            if (auto self = ui.lock()) {
+                static_cast<TypeInUI*>(self.data())->refreshLayerName();
+            }
+        })) {
+            popup->show();
         }
     }
 

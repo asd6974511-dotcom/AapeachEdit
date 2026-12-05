@@ -1,3 +1,7 @@
+# v1.0.0-beta.4
+
+- Added layer names. Tap the text under the layer number to name the current layer, such as "Background" or "Decor". Names are saved per level and kept after restarting the game. Clear a name with the Clear button in the rename popup.
+
 # v1.0.0-beta.3
 
 - Fixed the layer row collapsing after hiding and showing the editor UI or switching editor tabs. The arrows no longer cover the layer number.

@@ -117,6 +117,7 @@ class $modify(AboutBEPauseLayer, EditorPauseLayer) {
 #include <hjfod.gmd-api/include/GMD.hpp>
 #include <utils/BEMenuItemToggler.hpp>
 #include <utils/GmdPath.hpp>
+#include "../LayerNames.hpp"
 
 class $modify(AapeachEditUITestMenu, MenuLayer) {
     $override
@@ -221,12 +222,74 @@ class $modify(AapeachEditUITestMenu, MenuLayer) {
             step, ui->m_editorLayer->m_currentLayer, menu->isVisible(), menu->getPositionX(), menu->getScale(),
             label ? label->getString() : "", label ? label->getScale() : 0.f,
             label ? label->getContentSize().width : 0.f, row);
+
+        // Layer name: where it is on screen, and whether it overlaps the
+        // arrows or the bottom toolbar
+        auto nameBtn = ui->getChildByIDRecursive("layer-name-button"_spr);
+        if (!nameBtn) return;
+        auto worldRect = [](CCNode* node) {
+            auto box = node->boundingBox();
+            auto parent = node->getParent();
+            auto min = parent->convertToWorldSpace(ccp(box.getMinX(), box.getMinY()));
+            auto max = parent->convertToWorldSpace(ccp(box.getMaxX(), box.getMaxY()));
+            return CCRect(min.x, min.y, max.x - min.x, max.y - min.y);
+        };
+        auto shown = nameBtn->isVisible() && nameBtn->getParent()->isVisible();
+        auto rect = worldRect(nameBtn);
+        bool overlaps = false;
+        for (auto id : { "prev-layer-button", "next-layer-button", "all-layers-button" }) {
+            auto btn = menu->getChildByID(id);
+            if (btn && btn->isVisible() && worldRect(btn).intersectsRect(rect)) overlaps = true;
+        }
+        std::string text;
+        if (auto nameLabel = nameBtn->getChildByType<CCNode>(0)) {
+            if (auto bm = nameLabel->getChildByType<CCLabelBMFont>(0)) text = bm->getString();
+        }
+        log::info("[layer-audit] {}: name shown={} text='{}' rect=({:.1f},{:.1f} {:.1f}x{:.1f}) toolbar={:.1f} overlaps-row={} clear-of-toolbar={} saved='{}'",
+            step, shown, text, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height,
+            ui->m_toolbarHeight, overlaps, rect.getMinY() >= ui->m_toolbarHeight,
+            layer_names::get(ui->m_editorLayer->m_level, ui->m_editorLayer->m_currentLayer));
+    }
+
+    static LayerNamePopup* findLayerNamePopup() {
+        auto scene = CCDirector::get()->getRunningScene();
+        for (auto child : CCArrayExt<CCNode*>(scene->getChildren())) {
+            if (auto popup = typeinfo_cast<LayerNamePopup*>(child)) return popup;
+        }
+        return nullptr;
+    }
+
+    static void activateIn(CCNode* parent, std::string const& id) {
+        if (!parent) return;
+        if (auto btn = typeinfo_cast<CCMenuItemSpriteExtra*>(parent->getChildByIDRecursive(id))) {
+            btn->activate();
+        }
+        else {
+            log::warn("[layer-audit] button {} not found", id);
+        }
+    }
+
+    static void renameWithPopup(EditorUI* ui, char const* name) {
+        activateIn(ui, "layer-name-button"_spr);
+        auto popup = findLayerNamePopup();
+        log::info("[layer-audit] rename popup open={}", popup != nullptr);
+        if (!popup) return;
+        if (auto input = findFirstChildRecursive<TextInput>(popup, [](TextInput*) { return true; })) {
+            log::info("[layer-audit] rename popup prefilled='{}'", input->getString());
+            input->setString(name);
+        }
+        activateIn(popup, name[0] ? "save-button" : "clear-button");
+        log::info("[layer-audit] rename popup closed={}", findLayerNamePopup() == nullptr);
     }
 
     static void auditLayerRow(EditorUI* ui) {
         // Steps run a few frames apart, like a player tapping the buttons
         auto steps = std::vector<std::pair<char const*, std::function<void()>>> {
-            { "start", [] {} },
+            { "start", [] {
+                // Names saved by earlier runs, to check they survive restarts
+                auto saved = Mod::get()->getSavedValue<matjson::Value>("layer-names");
+                log::info("[layer-audit] saved layer names at start: {}", saved.isObject() ? saved.size() : 0);
+            } },
             { "all layers", [ui] {
                 ui->m_editorLayer->m_currentLayer = -1;
                 ui->updateGroupIDLabel();
@@ -241,6 +304,29 @@ class $modify(AapeachEditUITestMenu, MenuLayer) {
             } },
             { "ui hidden 0", [ui] { ui->showUI(false); } },
             { "ui shown 0", [ui] { ui->showUI(true); } },
+            { "name layer 0", [ui] { renameWithPopup(ui, "Background"); } },
+            { "ui hidden named", [ui] { ui->showUI(false); } },
+            { "ui shown named", [ui] { ui->showUI(true); } },
+            { "build tab named", [] { alpha::editor_tabs::switchMode(alpha::editor_tabs::Build); } },
+            { "edit tab named", [] { alpha::editor_tabs::switchMode(alpha::editor_tabs::Edit); } },
+            { "all layers named", [ui] {
+                ui->m_editorLayer->m_currentLayer = -1;
+                ui->updateGroupIDLabel();
+            } },
+            { "layer 1 unnamed", [ui] {
+                ui->m_editorLayer->m_currentLayer = 1;
+                ui->updateGroupIDLabel();
+            } },
+            { "name layer 1 long", [ui] { renameWithPopup(ui, "Very Long Background Decor"); } },
+            { "layer 0 named", [ui] {
+                ui->m_editorLayer->m_currentLayer = 0;
+                ui->updateGroupIDLabel();
+            } },
+            { "clear layer 0", [ui] { renameWithPopup(ui, ""); } },
+            { "layer 1 kept", [ui] {
+                ui->m_editorLayer->m_currentLayer = 1;
+                ui->updateGroupIDLabel();
+            } },
         };
         auto actions = CCArray::create();
         for (auto& [name, step] : steps) {
