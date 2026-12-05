@@ -1,7 +1,10 @@
+# v1.0.0-beta.5
+
+- Fixed layer names being covered by the editor buttons below the layer row. The layer row is now slightly smaller and sits a little higher, and the name text is larger.
+
 # v1.0.0-beta.4
 
 - Added layer names. Tap the text under the layer number to name the current layer, such as "Background" or "Decor". Names are saved per level and kept after restarting the game. Clear a name with the Clear button in the rename popup.
-- The layer row is now slightly smaller so the name fits under it without being covered by the editor buttons below.
 
 # v1.0.0-beta.3
 
