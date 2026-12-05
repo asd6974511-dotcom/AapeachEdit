@@ -19,7 +19,12 @@ def run(*command):
 def configure(source, build, options):
     run("cmake", "-S", source, "-B", build, "-G", "Ninja",
         "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_CXX_SCAN_FOR_MODULES=OFF",
-        "-DFMT_MODULE=OFF", "-DGEODE_DONT_INSTALL_MODS=ON", *options)
+        "-DFMT_MODULE=OFF", "-DGEODE_DONT_INSTALL_MODS=ON",
+        # The GitHub Windows runners have ccache installed, and the Geode SDK 
+        # turns precompiled headers off when it finds ccache with MSVC. The 
+        # GMD API relies on the precompiled Geode headers for DS_Dictionary 
+        # and ZipUtils, so keep them on like in local builds
+        "-DGEODE_DISABLE_PRECOMPILED_HEADERS=OFF", *options)
 
 
 def main():
