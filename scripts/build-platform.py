@@ -45,8 +45,12 @@ def main():
     run("cmake", "--build", gmd_build, "--parallel")
 
     build = ROOT / "build"
+    gmd_dep = build / "geode-deps/hjfod.gmd-api"
     with ZipFile(gmd_build / "hjfod.gmd-api.geode") as package:
-        package.extractall(build / "geode-deps/hjfod.gmd-api")
+        package.extractall(gmd_dep)
+    # The Geode CLI writes this file when it installs a dependency itself; 
+    # setup_geode_mod reads it for every directory in geode-deps
+    (gmd_dep / "geode-dep-options.json").write_text('{"required":true}', encoding="utf-8")
     wolfssl = ROOT / "third-party/wolfssl"
     if (wolfssl / "CMakeLists.txt").is_file():
         options.append(f"-DCPM_wolfssl_SOURCE={wolfssl}")

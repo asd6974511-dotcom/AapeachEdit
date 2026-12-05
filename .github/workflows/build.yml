@@ -16,7 +16,9 @@ jobs:
       matrix:
         include:
           - target: Win64
-            runner: windows-latest
+            # windows-latest ships MSVC 14.52, whose STL requires Clang 22.
+            # This image has MSVC 14.44 like the local verification builds.
+            runner: windows-2025
             platform: win
           - target: Android32
             runner: ubuntu-latest

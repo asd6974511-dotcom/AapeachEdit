@@ -11,7 +11,9 @@ def combine(output, inputs):
     for path in inputs:
         with ZipFile(path) as archive:
             for entry in archive.infolist():
-                if entry.is_dir():
+                # .geode_cache is the CLI's build cache; it differs per build 
+                # and the loader does not read it
+                if entry.is_dir() or entry.filename == ".geode_cache":
                     continue
                 data = archive.read(entry)
                 previous = packages.setdefault(entry.filename, data)
