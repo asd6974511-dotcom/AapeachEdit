@@ -30,11 +30,15 @@ def main():
 
     if platform == "win":
         options = ["-DCMAKE_C_COMPILER=clang-cl", "-DCMAKE_CXX_COMPILER=clang-cl"]
+        # The GMD API port only compiles with MSVC's own compiler, as in the 
+        # local verification builds; AapeachEdit itself uses clang-cl
+        gmd_options = ["-DCMAKE_C_COMPILER=cl", "-DCMAKE_CXX_COMPILER=cl"]
     else:
         toolchain = Path(os.environ["AAPEACH_ANDROID_NDK"]) / "build/cmake/android.toolchain.cmake"
         options = [f"-DCMAKE_TOOLCHAIN_FILE={toolchain}",
                    f"-DANDROID_ABI={os.environ['AAPEACH_ANDROID_ABI']}",
                    "-DANDROID_PLATFORM=android-23", "-DANDROID_STL=c++_shared"]
+        gmd_options = options
 
     gmd = DEPENDENCIES / "GMD-API"
     gmd_build = DEPENDENCIES / "gmd-build"
@@ -42,7 +46,7 @@ def main():
     metadata = json.loads(manifest.read_text(encoding="utf-8"))
     metadata["geode"] = "6.1.0"
     manifest.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
-    configure(gmd, gmd_build, options)
+    configure(gmd, gmd_build, gmd_options)
     run("cmake", "--build", gmd_build, "--parallel")
 
     build = ROOT / "build"
