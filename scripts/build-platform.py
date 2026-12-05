@@ -28,11 +28,21 @@ def main():
     os.environ["GEODE_BINDINGS_REPO_PATH"] = str(DEPENDENCIES / "bindings")
     run("geode", "sdk", "install-binaries", "--platform", platform, "--version", "6.1.0")
 
+    # The SDK compatibility patch recorded in patches/ (see BUILD.md)
+    sdk = DEPENDENCIES / "geode"
+    patch = ROOT / "patches/geode-6.1.0-fileerror.patch"
+    applied = subprocess.run(["git", "apply", "--ignore-space-change", "--reverse", "--check", str(patch)],
+                             cwd=sdk, capture_output=True).returncode == 0
+    if not applied:
+        subprocess.run(["git", "apply", "--ignore-space-change", str(patch)], cwd=sdk, check=True)
+
     if platform == "win":
         options = ["-DCMAKE_C_COMPILER=clang-cl", "-DCMAKE_CXX_COMPILER=clang-cl"]
-        # The GMD API port only compiles with MSVC's own compiler, as in the 
-        # local verification builds; AapeachEdit itself uses clang-cl
-        gmd_options = ["-DCMAKE_C_COMPILER=cl", "-DCMAKE_CXX_COMPILER=cl"]
+        # The GMD API port only compiles with MSVC's own compiler, and it uses 
+        # std::filesystem without including <filesystem>, which MSVC's STL 
+        # does not pull in through the SDK headers. AapeachEdit uses clang-cl
+        gmd_options = ["-DCMAKE_C_COMPILER=cl", "-DCMAKE_CXX_COMPILER=cl",
+                       "-DCMAKE_CXX_FLAGS=/DWIN32 /D_WINDOWS /EHsc /FIfilesystem"]
     else:
         toolchain = Path(os.environ["AAPEACH_ANDROID_NDK"]) / "build/cmake/android.toolchain.cmake"
         options = [f"-DCMAKE_TOOLCHAIN_FILE={toolchain}",

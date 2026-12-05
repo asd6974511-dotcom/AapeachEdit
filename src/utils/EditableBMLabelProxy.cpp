@@ -62,7 +62,7 @@ void EditableBMLabelProxy::update(float) {
         m_input->setPosition(
             m_inputParent->convertToNodeSpace(this->getParent()->convertToWorldSpace(m_obPosition))
         );
-        m_input->setScale(getWorldScale(this) * 1.15f);
+        m_input->setScale(getWorldScale(this) * .85f);
     }
 }
 
@@ -75,7 +75,7 @@ void EditableBMLabelProxy::setPosition(CCPoint const& pos) {
 
 void EditableBMLabelProxy::setScale(float scale) {
     CCLabelBMFont::setScale(scale);
-    if (m_input) m_input->setScale(scale * 1.15f);
+    if (m_input) m_input->setScale(scale * .85f);
 }
 
 void EditableBMLabelProxy::setColor(ccColor3B const& color) {

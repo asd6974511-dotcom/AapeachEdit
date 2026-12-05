@@ -208,6 +208,51 @@ class $modify(AapeachEditUITestMenu, MenuLayer) {
         }
     }
 
+    static void logLayerRow(EditorUI* ui, char const* step) {
+        auto menu = ui->getChildByID("layer-menu");
+        if (!menu) return;
+        std::string row;
+        for (auto child : CCArrayExt<CCNode*>(menu->getChildren())) {
+            if (!child->isVisible()) continue;
+            row += fmt::format(" {}@{:.1f}w{:.1f}", child->getID(), child->getPositionX(), child->getScaledContentSize().width);
+        }
+        auto label = ui->m_currentLayerLabel;
+        log::info("[layer-audit] {}: layer={} menu visible={} x={:.1f} scale={:.2f} label='{}' scale={:.2f} size={:.1f} |{}",
+            step, ui->m_editorLayer->m_currentLayer, menu->isVisible(), menu->getPositionX(), menu->getScale(),
+            label ? label->getString() : "", label ? label->getScale() : 0.f,
+            label ? label->getContentSize().width : 0.f, row);
+    }
+
+    static void auditLayerRow(EditorUI* ui) {
+        // Steps run a few frames apart, like a player tapping the buttons
+        auto steps = std::vector<std::pair<char const*, std::function<void()>>> {
+            { "start", [] {} },
+            { "all layers", [ui] {
+                ui->m_editorLayer->m_currentLayer = -1;
+                ui->updateGroupIDLabel();
+            } },
+            { "ui hidden", [ui] { ui->showUI(false); } },
+            { "ui shown", [ui] { ui->showUI(true); } },
+            { "build tab", [] { alpha::editor_tabs::switchMode(alpha::editor_tabs::Build); } },
+            { "edit tab", [] { alpha::editor_tabs::switchMode(alpha::editor_tabs::Edit); } },
+            { "layer 0", [ui] {
+                ui->m_editorLayer->m_currentLayer = 0;
+                ui->updateGroupIDLabel();
+            } },
+            { "ui hidden 0", [ui] { ui->showUI(false); } },
+            { "ui shown 0", [ui] { ui->showUI(true); } },
+        };
+        auto actions = CCArray::create();
+        for (auto& [name, step] : steps) {
+            actions->addObject(CallFuncExt::create([ui, name, step] {
+                step();
+            }));
+            actions->addObject(CCDelayTime::create(.3f));
+            actions->addObject(CallFuncExt::create([ui, name] { logLayerRow(ui, name); }));
+        }
+        ui->runAction(CCSequence::create(actions));
+    }
+
     static void auditQuickSave(LevelEditorLayer* editor) {
         auto level = editor->m_level;
         if (!Mod::get()->getSettingValue<bool>("quick-save")) {
@@ -247,6 +292,9 @@ class $modify(AapeachEditUITestMenu, MenuLayer) {
                     }
                     if (Loader::get()->getLaunchFlag("aapeachedit-save-test")) {
                         auditQuickSave(ui->m_editorLayer);
+                    }
+                    if (Loader::get()->getLaunchFlag("aapeachedit-layer-audit")) {
+                        auditLayerRow(ui);
                     }
                 }
             });

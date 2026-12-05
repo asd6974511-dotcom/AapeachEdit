@@ -20,6 +20,8 @@ class $modify(TypeInUI, EditorUI) {
         Ref<CCMenuItemSpriteExtra> nextFreeBtn;
         float appliedShift = 0.f;
         float shiftedMenuX = 0.f;
+        float labelWidth = 0.f;
+        bool labelWasVisible = false;
         bool uiShown = true;
     };
 
@@ -32,7 +34,7 @@ class $modify(TypeInUI, EditorUI) {
         this->addLayerExtras();
 
         auto proxy = EditableBMLabelProxy::replace(
-            m_currentLayerLabel, this, 40.f, "Z",
+            m_currentLayerLabel, this, 34.f, "Z",
             [this](auto str) {
                 m_editorLayer->m_currentLayer = numFromString<int>(str).unwrapOr(-1);
             },
@@ -114,6 +116,20 @@ class $modify(TypeInUI, EditorUI) {
         auto layerMenu = m_fields->layerMenu;
         if (!extras || !layerMenu) return;
         extras->setVisible(m_fields->uiShown && layerMenu->isVisible());
+
+        // The layer menu is laid out when GD shows the UI again, while the 
+        // layer label is still hidden, and when the label changes width. Lay 
+        // it out again whenever either changes so the arrows do not end up 
+        // on top of the label
+        if (auto label = m_currentLayerLabel) {
+            auto visible = label->isVisible();
+            auto width = label->getScaledContentSize().width;
+            if (visible != m_fields->labelWasVisible || std::abs(width - m_fields->labelWidth) > .1f) {
+                m_fields->labelWasVisible = visible;
+                m_fields->labelWidth = width;
+                layerMenu->updateLayout();
+            }
+        }
 
         auto prevBtn = layerMenu->getChildByID("prev-layer-button");
         auto nextBtn = layerMenu->getChildByID("next-layer-button");

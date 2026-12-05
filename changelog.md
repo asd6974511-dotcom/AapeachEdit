@@ -1,3 +1,8 @@
+# v1.0.0-beta.3
+
+- Fixed the layer row collapsing after hiding and showing the editor UI or switching editor tabs. The arrows no longer cover the layer number.
+- Made the layer number input smaller so the layer row is more compact.
+
 # v1.0.0-beta.2
 
 - Fixed the lock layer and Next Free layer buttons floating above the layer controls. They now sit on the layer row like in BetterEdit.
