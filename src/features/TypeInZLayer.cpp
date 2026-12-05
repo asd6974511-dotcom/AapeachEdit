@@ -25,6 +25,12 @@ class $modify(TypeInUI, EditorUI) {
         float appliedShift = 0.f;
         float shiftedMenuX = 0.f;
         float labelWidth = 0.f;
+        // Scale and Y the layer menu had before the row was shrunk to make
+        // room for the layer name, and what it was set to after
+        float rowBaseScale = 0.f;
+        float rowBaseY = 0.f;
+        float rowSetScale = -1.f;
+        float rowSetY = 0.f;
         bool labelWasVisible = false;
         bool uiShown = true;
     };
@@ -107,7 +113,7 @@ class $modify(TypeInUI, EditorUI) {
         // cannot change how the row is laid out
         auto nameLabel = CCLabelBMFont::create("", "bigFont.fnt");
         auto nameNode = CCNode::create();
-        nameNode->setContentSize({ 80.f, 14.f });
+        nameNode->setContentSize({ 80.f, 13.f });
         nameNode->setAnchorPoint({ .5f, .5f });
         nameNode->addChildAtPosition(nameLabel, Anchor::Center);
         auto nameBtn = CCMenuItemSpriteExtra::create(
@@ -155,6 +161,8 @@ class $modify(TypeInUI, EditorUI) {
         auto prevBtn = layerMenu->getChildByID("prev-layer-button");
         auto nextBtn = layerMenu->getChildByID("next-layer-button");
         if (!prevBtn || !nextBtn) return;
+
+        this->shrinkLayerRow(layerMenu, prevBtn, nextBtn);
 
         // Same gap as the layer menu's own row
         constexpr float gap = 7.f;
@@ -206,6 +214,43 @@ class $modify(TypeInUI, EditorUI) {
         this->syncLayerName(prevBtn, nextBtn);
     }
 
+    // The editor buttons often sit right under the layer row, so there is no
+    // free space below it for the layer name. Shrink the row a little and
+    // lift it into the gap above, and the name goes in the room this frees
+    // at the bottom of where the row was
+    void shrinkLayerRow(CCNode* layerMenu, CCNode* prevBtn, CCNode* nextBtn) {
+        constexpr float factor = .72f;
+        constexpr float lift = 2.f;
+        auto parent = layerMenu->getParent();
+        if (!parent) return;
+
+        auto f = m_fields.operator->();
+        if (
+            std::abs(layerMenu->getScale() - f->rowSetScale) > .001f ||
+            std::abs(layerMenu->getPositionY() - f->rowSetY) > .01f
+        ) {
+            // Something else (GD, UI scaling) set the menu, take that as the
+            // unshrunk row
+            f->rowBaseScale = layerMenu->getScale();
+            f->rowBaseY = layerMenu->getPositionY();
+        }
+
+        auto top = std::max(prevBtn->boundingBox().getMaxY(), nextBtn->boundingBox().getMaxY());
+        layerMenu->setScale(f->rowBaseScale);
+        layerMenu->setPositionY(f->rowBaseY);
+        auto baseTop = layerMenu->convertToWorldSpace(ccp(0, top)).y;
+
+        layerMenu->setScale(f->rowBaseScale * factor);
+        auto shrunkTop = layerMenu->convertToWorldSpace(ccp(0, top)).y;
+        auto liftWorld = lift * f->rowBaseScale * parent->getScale();
+        auto dy = parent->convertToNodeSpace(ccp(0, baseTop + liftWorld - shrunkTop)).y -
+            parent->convertToNodeSpace(ccp(0, 0)).y;
+        layerMenu->setPositionY(f->rowBaseY + dy);
+
+        f->rowSetScale = layerMenu->getScale();
+        f->rowSetY = layerMenu->getPositionY();
+    }
+
     void syncLayerName(CCNode* prevBtn, CCNode* nextBtn) {
         auto nameBtn = m_fields->nameBtn.data();
         auto nameLabel = m_fields->nameLabel.data();
@@ -222,17 +267,18 @@ class $modify(TypeInUI, EditorUI) {
             auto name = layer_names::get(m_editorLayer->m_level, layer);
             nameLabel->setString(name.empty() ? "Name" : name.c_str());
             nameLabel->setOpacity(name.empty() ? 70 : 255);
-            // As wide as the arrows reach, so the name stays on the row
-            auto width = nextBtn->boundingBox().getMaxX() - prevBtn->boundingBox().getMinX();
-            nameLabel->limitLabelWidth(width, .35f, .1f);
-            nameNode->setContentSize({ width, 14.f });
-            nameLabel->setPosition(ccp(width / 2, 7.f));
+            // A bit wider than the arrows reach, still within the lock and next
+            // free buttons, so the name stays on the row
+            auto width = (nextBtn->boundingBox().getMaxX() - prevBtn->boundingBox().getMinX()) * 1.4f;
+            nameLabel->limitLabelWidth(width, .42f, .1f);
+            nameNode->setContentSize({ width, 13.f });
+            nameLabel->setPosition(ccp(width / 2, 6.5f));
             nameBtn->setContentSize(nameNode->getContentSize());
-            nameNode->setPosition(ccp(width / 2, 7.f));
+            nameNode->setPosition(ccp(width / 2, 6.5f));
         }
         nameLabel->setColor(label->getColor());
 
-        // Centered under the layer number, just below the arrows
+        // Centered under the layer number, in the room shrinkLayerRow made
         auto extras = m_fields->extras.data();
         auto layerMenu = label->getParent();
         auto bottom = std::min(prevBtn->boundingBox().getMinY(), nextBtn->boundingBox().getMinY());
@@ -241,7 +287,7 @@ class $modify(TypeInUI, EditorUI) {
         auto halfHeight = nameBtn->getContentSize().height / 2 * scale;
         // Keep it off the bottom toolbar, so its buttons still get the taps
         auto toolbarTop = this->convertToWorldSpace(ccp(0, m_toolbarHeight)).y;
-        world.y = std::max(world.y - 2.f * scale - halfHeight, toolbarTop + 1.f + halfHeight);
+        world.y = std::max(world.y + 1.f * scale - halfHeight, toolbarTop + 1.f + halfHeight);
         nameBtn->setPosition(extras->convertToNodeSpace(world));
     }
 
