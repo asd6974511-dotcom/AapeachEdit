@@ -16,6 +16,10 @@ def combine(output, inputs):
                 if entry.is_dir() or entry.filename == ".geode_cache":
                     continue
                 data = archive.read(entry)
+                # The Windows runner checks text files out with CRLF line 
+                # endings, so compare and store them with LF like the repo
+                if entry.filename.endswith((".md", ".json")):
+                    data = data.replace(b"\r\n", b"\n")
                 previous = packages.setdefault(entry.filename, data)
                 if data != previous:
                     raise ValueError(f"Package entries differ: {entry.filename}")
