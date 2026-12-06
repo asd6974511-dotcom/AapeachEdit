@@ -1,6 +1,7 @@
 # v1.0.0-beta.6
 
 - Added a layer list. Tap the green list button at the left end of the layer row to see every layer that has objects, with its name and object count. The current layer is highlighted. Tap a layer to go to it. Use the search box to find a layer by number or name.
+- Added hiding and locking layers from the layer list. Tap the eye on a layer to hide it: its objects are not drawn and cannot be selected, so you can reach the objects under them. Tap the lock to stop a layer's objects from being selected. Hidden layers only affect the editor, and they are shown again when you playtest or close the editor. Locking works even when layer locking is turned off in the editor settings.
 
 # v1.0.0-beta.5
 

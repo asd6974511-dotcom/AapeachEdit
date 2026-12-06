@@ -1,6 +1,7 @@
 // Added for AapeachEdit by Aapeach on 2026-12-06. See MODIFICATIONS.md.
 #include "LayerList.hpp"
 #include "LayerNames.hpp"
+#include "LayerVisibility.hpp"
 #include <Geode/ui/Scrollbar.hpp>
 #include <Geode/ui/General.hpp>
 #include <Geode/binding/GameObject.hpp>
@@ -11,6 +12,8 @@ static constexpr float ROW_WIDTH = 260.f;
 static constexpr float ROW_HEIGHT = 30.f;
 static constexpr float LIST_HEIGHT = 160.f;
 static constexpr float LIST_Y = -22.f;
+// Width of the tappable number and name part of a row
+static constexpr float SELECT_WIDTH = 158.f;
 
 std::map<int, int> LayerListPopup::countObjects(LevelEditorLayer* editor) {
     std::map<int, int> counts;
@@ -34,11 +37,16 @@ bool LayerListPopup::matches(int layer, std::string const& name, std::string con
     return string::toLower(name).find(q) != std::string::npos;
 }
 
-bool LayerListPopup::init(LevelEditorLayer* editor, geode::Function<void(int)> onSelect) {
+bool LayerListPopup::init(
+    LevelEditorLayer* editor, geode::Function<void(int)> onSelect,
+    geode::Function<void()> onLockChanged
+) {
     if (!PopupWithCorners::init(320.f, 270.f))
         return false;
 
     m_onSelect = std::move(onSelect);
+    m_onLockChanged = std::move(onLockChanged);
+    m_editor = editor;
     m_level = editor->m_level;
     m_current = editor->m_currentLayer;
     m_counts = countObjects(editor);
@@ -101,35 +109,41 @@ void LayerListPopup::updateList(std::string const& query) {
         auto name = layer_names::get(m_level, layer);
         if (!matches(layer, name, query)) continue;
 
-        auto node = CCNode::create();
-        node->setContentSize({ ROW_WIDTH, ROW_HEIGHT });
-        node->setAnchorPoint({ .5f, .5f });
-
         auto isCurrent = layer == m_current;
+        auto row = CCNode::create();
+        row->setContentSize({ ROW_WIDTH, ROW_HEIGHT });
+        row->setAnchorPoint({ .5f, .5f });
+        row->setID(fmt::format("layer-{}", layer));
+
         auto rowBg = CCScale9Sprite::create("square02c_001.png");
         rowBg->setColor(isCurrent ? ccColor3B { 60, 170, 60 } : ccColor3B { 25, 25, 25 });
         rowBg->setOpacity(isCurrent ? 200 : 90);
         rowBg->setScale(.5f);
-        rowBg->setContentSize(node->getContentSize() / rowBg->getScale());
-        node->addChildAtPosition(rowBg, Anchor::Center);
+        rowBg->setContentSize(row->getContentSize() / rowBg->getScale());
+        row->addChildAtPosition(rowBg, Anchor::Center);
+
+        auto menu = CCMenu::create();
+        menu->setContentSize(row->getContentSize());
+        menu->ignoreAnchorPointForPosition(false);
+        row->addChildAtPosition(menu, Anchor::Center);
+
+        // Number and name: tap to go to the layer
+        auto node = CCNode::create();
+        node->setContentSize({ SELECT_WIDTH, ROW_HEIGHT });
+        node->setAnchorPoint({ .5f, .5f });
 
         auto number = CCLabelBMFont::create(fmt::format("{}", layer).c_str(), "bigFont.fnt");
         number->limitLabelWidth(40.f, .55f, .1f);
+        number->setID("number-label");
         node->addChildAtPosition(number, Anchor::Left, ccp(25, 0));
 
         if (!name.empty()) {
             auto nameLabel = CCLabelBMFont::create(name.c_str(), "bigFont.fnt");
             nameLabel->setAnchorPoint({ 0, .5f });
-            nameLabel->limitLabelWidth(130.f, .45f, .1f);
+            nameLabel->limitLabelWidth(SELECT_WIDTH - 58.f, .45f, .1f);
+            nameLabel->setID("name-label");
             node->addChildAtPosition(nameLabel, Anchor::Left, ccp(52, 0));
         }
-
-        auto countLabel = CCLabelBMFont::create(
-            fmt::format("{} {}", count, count == 1 ? "obj" : "objs").c_str(), "goldFont.fnt"
-        );
-        countLabel->setAnchorPoint({ 1, .5f });
-        countLabel->limitLabelWidth(70.f, .5f, .1f);
-        node->addChildAtPosition(countLabel, Anchor::Right, ccp(-8, 0));
 
         auto btn = CCMenuItemSpriteExtra::create(
             node, this, menu_selector(LayerListPopup::onSelectLayer)
@@ -137,13 +151,31 @@ void LayerListPopup::updateList(std::string const& query) {
         btn->setTag(layer);
         btn->setID(fmt::format("layer-row-{}", layer));
         btn->m_scaleMultiplier = 1.03f;
+        menu->addChildAtPosition(btn, Anchor::Left, ccp(SELECT_WIDTH / 2, 0));
 
-        auto menu = CCMenu::create();
-        menu->setContentSize(node->getContentSize());
-        menu->ignoreAnchorPointForPosition(false);
-        menu->addChildAtPosition(btn, Anchor::Center);
-        content->addChild(menu);
-        if (isCurrent) currentRow = menu;
+        // Hide and lock buttons. Their icons are set in updateRow
+        auto addToggle = [&](char const* id, SEL_MenuHandler callback, float x) {
+            auto icon = CCNode::create();
+            icon->setContentSize({ 22.f, 22.f });
+            icon->setAnchorPoint({ .5f, .5f });
+            auto toggle = CCMenuItemSpriteExtra::create(icon, this, callback);
+            toggle->setTag(layer);
+            toggle->setID(id);
+            menu->addChildAtPosition(toggle, Anchor::Left, ccp(x, 0));
+        };
+        addToggle("hide-button", menu_selector(LayerListPopup::onToggleHidden), SELECT_WIDTH + 14.f);
+        addToggle("lock-button", menu_selector(LayerListPopup::onToggleLocked), SELECT_WIDTH + 40.f);
+
+        auto countLabel = CCLabelBMFont::create(
+            fmt::format("{} {}", count, count == 1 ? "obj" : "objs").c_str(), "goldFont.fnt"
+        );
+        countLabel->setAnchorPoint({ 1, .5f });
+        countLabel->limitLabelWidth(ROW_WIDTH - SELECT_WIDTH - 62.f, .5f, .1f);
+        row->addChildAtPosition(countLabel, Anchor::Right, ccp(-8, 0));
+
+        this->updateRow(row, layer);
+        content->addChild(row);
+        if (isCurrent) currentRow = row;
     }
     content->updateLayout();
 
@@ -161,6 +193,70 @@ void LayerListPopup::updateList(std::string const& query) {
     }
 }
 
+void LayerListPopup::updateRow(CCNode* row, int layer) {
+    auto menu = row->getChildByType<CCMenu>(0);
+    if (!menu) return;
+    auto hidden = layer_visibility::isHidden(m_editor, layer);
+    auto locked = layer_visibility::isLocked(m_editor, layer);
+
+    // Hidden layers are dimmed, locked ones get GD's orange layer number
+    // The number and name button is the row's first button
+    if (auto btn = menu->getChildByType<CCMenuItemSpriteExtra>(0)) {
+        auto node = btn->getNormalImage();
+        if (auto number = static_cast<CCLabelBMFont*>(node->getChildByID("number-label"))) {
+            number->setColor(locked ? ccColor3B { 255, 150, 0 } : ccColor3B { 255, 255, 255 });
+            number->setOpacity(hidden ? 110 : 255);
+        }
+        if (auto name = static_cast<CCLabelBMFont*>(node->getChildByID("name-label"))) {
+            name->setOpacity(hidden ? 110 : 255);
+        }
+    }
+
+    auto setIcon = [](CCNode* btn, char const* frame, float scale, GLubyte opacity) {
+        if (!btn) return;
+        auto icon = static_cast<CCMenuItemSpriteExtra*>(btn)->getNormalImage();
+        icon->removeAllChildren();
+        auto spr = CCSprite::createWithSpriteFrameName(frame);
+        if (!spr) return;
+        spr->setScale(scale);
+        spr->setOpacity(opacity);
+        icon->addChildAtPosition(spr, Anchor::Center);
+    };
+
+    // Crossed out eye: faint while shown, solid while hidden
+    setIcon(menu->getChildByID("hide-button"), "hideBtn_001.png", .62f, hidden ? 255 : 70);
+
+    auto lockBtn = menu->getChildByID("lock-button");
+    if (lockBtn) {
+        // GD cannot lock layer 0
+        lockBtn->setVisible(layer_visibility::canLock(m_editor, layer));
+        if (locked) {
+            setIcon(lockBtn, "GJ_lock_001.png", .5f, 255);
+        }
+        else {
+            setIcon(lockBtn, "GJ_lock_open_001.png", .5f, 110);
+        }
+    }
+}
+
+void LayerListPopup::onToggleHidden(CCObject* sender) {
+    auto layer = sender->getTag();
+    layer_visibility::setHidden(m_editor, layer, !layer_visibility::isHidden(m_editor, layer));
+    if (auto row = static_cast<CCNode*>(sender)->getParent()->getParent()) {
+        this->updateRow(row, layer);
+    }
+}
+
+void LayerListPopup::onToggleLocked(CCObject* sender) {
+    auto layer = sender->getTag();
+    if (!layer_visibility::canLock(m_editor, layer)) return;
+    layer_visibility::setLocked(m_editor, layer, !layer_visibility::isLocked(m_editor, layer));
+    if (auto row = static_cast<CCNode*>(sender)->getParent()->getParent()) {
+        this->updateRow(row, layer);
+    }
+    if (m_onLockChanged) m_onLockChanged();
+}
+
 void LayerListPopup::onSelectLayer(CCObject* sender) {
     auto layer = sender->getTag();
     // Close first, the callback may change the editor UI under us
@@ -169,9 +265,12 @@ void LayerListPopup::onSelectLayer(CCObject* sender) {
     if (onSelect) onSelect(layer);
 }
 
-LayerListPopup* LayerListPopup::create(LevelEditorLayer* editor, geode::Function<void(int)> onSelect) {
+LayerListPopup* LayerListPopup::create(
+    LevelEditorLayer* editor, geode::Function<void(int)> onSelect,
+    geode::Function<void()> onLockChanged
+) {
     auto ret = new LayerListPopup();
-    if (ret->init(editor, std::move(onSelect))) {
+    if (ret->init(editor, std::move(onSelect), std::move(onLockChanged))) {
         ret->autorelease();
         return ret;
     }

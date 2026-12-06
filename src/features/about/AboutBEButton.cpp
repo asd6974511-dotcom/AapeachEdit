@@ -119,6 +119,7 @@ class $modify(AboutBEPauseLayer, EditorPauseLayer) {
 #include <utils/GmdPath.hpp>
 #include "../LayerNames.hpp"
 #include "../LayerList.hpp"
+#include "../LayerVisibility.hpp"
 
 class $modify(AapeachEditUITestMenu, MenuLayer) {
     $override
@@ -295,22 +296,119 @@ class $modify(AapeachEditUITestMenu, MenuLayer) {
         auto content = scrollLayer->m_contentLayer;
         log::info("[layer-audit] {}: list view={:.1f} content={:.1f} scrolled-y={:.1f}",
             step, scrollLayer->getContentHeight(), content->getContentHeight(), content->getPositionY());
-        for (auto menu : CCArrayExt<CCNode*>(content->getChildren())) {
-            auto row = menu->getChildByType<CCMenuItemSpriteExtra>(0);
+        auto editor = LevelEditorLayer::get();
+        for (auto rowNode : CCArrayExt<CCNode*>(content->getChildren())) {
+            auto rowMenu = rowNode->getChildByType<CCMenu>(0);
+            auto row = rowMenu ? rowMenu->getChildByType<CCMenuItemSpriteExtra>(0) : nullptr;
             if (!row) continue;
             auto node = row->getNormalImage();
             std::string text;
-            bool highlighted = false;
             for (auto child : CCArrayExt<CCNode*>(node->getChildren())) {
                 if (auto label = typeinfo_cast<CCLabelBMFont*>(child)) text += fmt::format(" '{}'", label->getString());
-                if (auto bg = typeinfo_cast<CCScale9Sprite*>(child)) highlighted = bg->getColor().g > 100;
             }
+            bool highlighted = false;
+            if (auto bg = rowNode->getChildByType<CCScale9Sprite>(0)) highlighted = bg->getColor().g > 100;
             // Whether the row is inside the visible part of the list
-            auto y = menu->getPositionY() + content->getPositionY();
+            auto y = rowNode->getPositionY() + content->getPositionY();
             auto inView = y >= 0 && y <= scrollLayer->getContentHeight();
-            log::info("[layer-audit] {}:   {} tag={} y={:.1f} in-view={} current={}{}",
-                step, row->getID(), row->getTag(), y, inView, highlighted, text);
+            auto layer = row->getTag();
+            auto lockBtn = rowMenu->getChildByID("lock-button");
+            log::info("[layer-audit] {}:   {} tag={} y={:.1f} in-view={} current={} hidden={} locked={} lock-shown={}{}",
+                step, row->getID(), layer, y, inView, highlighted,
+                layer_visibility::isHidden(editor, layer), layer_visibility::isLocked(editor, layer),
+                lockBtn && lockBtn->isVisible(), text);
         }
+    }
+
+    // Two objects on top of each other: hiding or locking the layer of the
+    // one a tap picks should make the tap pick the other one
+    static void auditOverlap(EditorUI* ui) {
+        auto editor = ui->m_editorLayer;
+        editor->m_currentLayer = -1;
+        ui->updateGroupIDLabel();
+        auto wasEnabled = editor->m_layerLockingEnabled;
+        auto pos = ccp(330.f, 150.f);
+        for (auto layer : { 30, 31 }) {
+            if (auto obj = editor->createObject(1, pos, true)) obj->m_editorLayer = layer;
+        }
+        auto tap = [&] {
+            auto obj = editor->objectAtPosition(pos);
+            return obj ? static_cast<int>(obj->m_editorLayer) : -1;
+        };
+        auto swipe = [&] {
+            std::string layers;
+            auto objs = editor->objectsInRect(CCRect(pos.x - 5, pos.y - 5, 10, 10), false);
+            for (auto obj : CCArrayExt<GameObject*>(objs)) layers += fmt::format(" {}", obj->m_editorLayer);
+            return layers;
+        };
+        auto top = tap();
+        auto other = top == 30 ? 31 : 30;
+        auto before = swipe();
+
+        layer_visibility::setHidden(editor, top, true);
+        auto hiddenTap = tap();
+        auto hiddenSwipe = swipe();
+        layer_visibility::setHidden(editor, top, false);
+
+        editor->m_layerLockingEnabled = false;
+        layer_visibility::setLocked(editor, top, true);
+        auto ownLockTap = tap();
+        auto ownLockSwipe = swipe();
+        layer_visibility::setLocked(editor, top, false);
+
+        editor->m_layerLockingEnabled = true;
+        layer_visibility::setLocked(editor, top, true);
+        auto nativeLockTap = tap();
+        layer_visibility::setLocked(editor, top, false);
+        auto afterTap = tap();
+        editor->m_layerLockingEnabled = wasEnabled;
+
+        log::info("[layer-audit] overlap: top={} other={} swipe=[{}] | hidden: tap={} swipe=[{}] | own lock: tap={} swipe=[{}] | GD lock: tap={} | after: tap={} locks-left={}",
+            top, other, before, hiddenTap, hiddenSwipe, ownLockTap, ownLockSwipe, nativeLockTap, afterTap,
+            editor->m_lockedLayerCount);
+    }
+
+    static void toggleInList(int layer, char const* id) {
+        auto popup = findLayerListPopup();
+        auto row = popup ? popup->getChildByIDRecursive(fmt::format("layer-{}", layer)) : nullptr;
+        if (!row) {
+            log::warn("[layer-audit] no list row for layer {}", layer);
+            return;
+        }
+        activateIn(row, id);
+    }
+
+    // Which test objects are drawn and which ones select all picks
+    static void logLayerVisibility(EditorUI* ui, char const* step) {
+        auto editor = ui->m_editorLayer;
+        std::string shown, hidden;
+        for (auto obj : CCArrayExt<GameObject*>(editor->m_objects)) {
+            auto tag = fmt::format(" {}/{}", obj->m_editorLayer, obj->m_editorLayer2);
+            (obj->isVisible() ? shown : hidden) += tag;
+        }
+        // Select all on All layers, so it is not limited to the current layer
+        auto current = editor->m_currentLayer;
+        editor->m_currentLayer = -1;
+        ui->selectAll();
+        editor->m_currentLayer = current;
+        std::string selected;
+        bool selectedHidden = false;
+        for (auto obj : CCArrayExt<GameObject*>(ui->getSelectedObjects())) {
+            if (!obj->isVisible()) selectedHidden = true;
+            if (obj->m_editorLayer == 2 || obj->m_editorLayer == 5 || obj->m_editorLayer == 7 || obj->m_editorLayer2 == 7) {
+                selected += fmt::format(" {}/{}", obj->m_editorLayer, obj->m_editorLayer2);
+            }
+        }
+        auto selectedCount = ui->getSelectedObjects()->count();
+        ui->deselectAll();
+        // A tap on the layer 2 object and on the layer 5 object
+        auto tapped = [&](float x) {
+            auto obj = editor->objectAtPosition(ccp(x, 90.f));
+            return obj ? fmt::format("{}/{}", obj->m_editorLayer, obj->m_editorLayer2) : std::string("none");
+        };
+        log::info("[layer-audit] {}: hidden objects:{} | select all picked {} (layers 2/5/7:{}) picked-hidden={} | tap 2 -> {} tap 5 -> {} | native locking={} | shown {}",
+            step, hidden, selectedCount, selected, selectedHidden, tapped(90.f), tapped(150.f),
+            editor->m_layerLockingEnabled, shown.size() > 120 ? shown.substr(0, 120) + "..." : shown);
     }
 
     static void searchList(char const* query) {
@@ -476,6 +574,52 @@ class $modify(AapeachEditUITestMenu, MenuLayer) {
             { "search DEC", [] { searchList("DEC"); } },
             { "search none", [] { searchList("zzz"); } },
             { "search cleared", [] { searchList(""); } },
+            { "hide 2", [ui] {
+                toggleInList(2, "hide-button");
+                logLayerList("hide 2");
+            } },
+            { "after hide 2", [ui] { logLayerVisibility(ui, "after hide 2"); } },
+            { "lock 5", [ui] {
+                // With GD's layer locking setting off, the popup's own lock
+                ui->m_editorLayer->m_layerLockingEnabled = false;
+                toggleInList(5, "lock-button");
+                toggleInList(0, "lock-button");
+                logLayerList("lock 5");
+            } },
+            { "after lock 5", [ui] { logLayerVisibility(ui, "after lock 5"); } },
+            { "close list", [ui] {
+                if (auto popup = findLayerListPopup()) popup->onClose(nullptr);
+                ui->m_editorLayer->m_currentLayer = 5;
+                ui->updateGroupIDLabel();
+                activateIn(ui, "layer-list-button"_spr);
+                logLayerList("reopen list");
+            } },
+            { "show 2", [ui] {
+                toggleInList(2, "hide-button");
+                toggleInList(5, "lock-button");
+            } },
+            { "after show 2", [ui] { logLayerVisibility(ui, "after show 2"); } },
+            { "native lock 5", [ui] {
+                // With GD's layer locking on, the popup uses GD's own lock
+                ui->m_editorLayer->m_layerLockingEnabled = true;
+                toggleInList(5, "lock-button");
+                log::info("[layer-audit] native lock 5: GD locked={} row lock label color g={}",
+                    ui->m_editorLayer->isLayerLocked(5),
+                    ui->m_currentLayerLabel ? ui->m_currentLayerLabel->getColor().g : 0);
+            } },
+            { "after native lock 5", [ui] { logLayerVisibility(ui, "after native lock 5"); } },
+            { "native unlock 5", [ui] {
+                toggleInList(5, "lock-button");
+                log::info("[layer-audit] native unlock 5: GD locked={}", ui->m_editorLayer->isLayerLocked(5));
+            } },
+            { "overlap", [ui] { auditOverlap(ui); } },
+            { "hide for shot", [ui] {
+                ui->m_editorLayer->m_currentLayer = 5;
+                ui->updateGroupIDLabel();
+                toggleInList(2, "hide-button");
+                toggleInList(7, "lock-button");
+                logLayerList("hide for shot");
+            } },
         };
         auto actions = CCArray::create();
         for (auto& [name, step] : steps) {
