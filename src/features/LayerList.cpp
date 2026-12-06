@@ -228,7 +228,6 @@ void LayerListPopup::updateRow(CCNode* row, int layer) {
 
     auto lockBtn = menu->getChildByID("lock-button");
     if (lockBtn) {
-        // GD cannot lock layer 0
         lockBtn->setVisible(layer_visibility::canLock(m_editor, layer));
         if (locked) {
             setIcon(lockBtn, "GJ_lock_001.png", .5f, 255);

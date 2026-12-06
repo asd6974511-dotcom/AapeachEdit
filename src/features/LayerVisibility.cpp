@@ -53,11 +53,17 @@ public:
 
     // GD checks this before letting an object be picked by a tap, a swipe
     // or select all
+    // Whether the popup's own lock on a layer is in effect. GD's lock is
+    // used instead when layer locking is on, except for layer 0, which GD
+    // cannot lock
+    bool ownLockActive(int layer) {
+        return m_fields->locked.contains(layer) && (!m_layerLockingEnabled || layer == 0);
+    }
+
     bool ownLocked(GameObject* obj) {
-        auto& locked = m_fields->locked;
-        if (m_layerLockingEnabled || locked.empty() || !obj) return false;
-        if (locked.contains(obj->m_editorLayer)) return true;
-        return obj->m_editorLayer2 > 0 && locked.contains(obj->m_editorLayer2);
+        if (m_fields->locked.empty() || !obj) return false;
+        if (this->ownLockActive(obj->m_editorLayer)) return true;
+        return obj->m_editorLayer2 > 0 && this->ownLockActive(obj->m_editorLayer2);
     }
 
     // Whether a tap, a swipe or select all should skip the object
@@ -73,7 +79,10 @@ public:
     template <class F>
     auto withBlockedLayersLocked(F&& call) {
         auto& fields = m_fields;
-        auto ownLocks = !m_layerLockingEnabled && !fields->locked.empty();
+        auto ownLocks = false;
+        for (auto layer : fields->locked) {
+            if (this->ownLockActive(layer)) ownLocks = true;
+        }
         if (m_playbackMode == PlaybackMode::Playing || (fields->hidden.empty() && !ownLocks)) {
             return call();
         }
@@ -98,7 +107,9 @@ public:
         };
         for (auto layer : fields->hidden) lockLayer(layer);
         if (ownLocks) {
-            for (auto layer : fields->locked) lockLayer(layer);
+            for (auto layer : fields->locked) {
+                if (this->ownLockActive(layer)) lockLayer(layer);
+            }
         }
         m_layerLockingEnabled = true;
 
@@ -212,21 +223,25 @@ void layer_visibility::setHidden(LevelEditorLayer* editor, int layer, bool hide)
     }
 }
 
+// GD's own layer locking, when it is on, covers layers 1 to 9999
+static bool usesGDLock(LevelEditorLayer* editor, int layer) {
+    return editor->m_layerLockingEnabled && layer >= 1;
+}
+
 bool layer_visibility::canLock(LevelEditorLayer* editor, int layer) {
-    // Same range as GD's own layer locking, which cannot lock layer 0
-    return editor && layer >= 1 && layer <= 9999;
+    return editor && layer >= 0 && layer <= 9999;
 }
 
 bool layer_visibility::isLocked(LevelEditorLayer* editor, int layer) {
     if (!canLock(editor, layer)) return false;
-    if (editor->m_layerLockingEnabled) return editor->isLayerLocked(layer);
+    if (usesGDLock(editor, layer)) return editor->isLayerLocked(layer);
     return static_cast<HiddenLayersLEL*>(editor)->m_fields->locked.contains(layer);
 }
 
 void layer_visibility::setLocked(LevelEditorLayer* editor, int layer, bool lock) {
     if (!canLock(editor, layer) || isLocked(editor, layer) == lock) return;
     auto lel = static_cast<HiddenLayersLEL*>(editor);
-    if (editor->m_layerLockingEnabled) {
+    if (usesGDLock(editor, layer)) {
         // GD's own lock, the same one the lock button on the layer row uses
         if (static_cast<size_t>(layer) >= editor->m_lockedLayers.size()) return;
         editor->m_lockedLayers[layer] = lock;

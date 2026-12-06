@@ -583,7 +583,6 @@ class $modify(AapeachEditUITestMenu, MenuLayer) {
                 // With GD's layer locking setting off, the popup's own lock
                 ui->m_editorLayer->m_layerLockingEnabled = false;
                 toggleInList(5, "lock-button");
-                toggleInList(0, "lock-button");
                 logLayerList("lock 5");
             } },
             { "after lock 5", [ui] { logLayerVisibility(ui, "after lock 5"); } },
@@ -613,6 +612,36 @@ class $modify(AapeachEditUITestMenu, MenuLayer) {
                 log::info("[layer-audit] native unlock 5: GD locked={}", ui->m_editorLayer->isLayerLocked(5));
             } },
             { "overlap", [ui] { auditOverlap(ui); } },
+            { "lock 0", [ui] {
+                // Layer 0 can be locked too, with GD's layer locking on or off
+                auto editor = ui->m_editorLayer;
+                editor->m_currentLayer = -1;
+                ui->updateGroupIDLabel();
+                auto tap0 = [&] {
+                    auto obj = editor->objectAtPosition(ccp(60.f, 90.f));
+                    return obj ? fmt::format("{}/{}", obj->m_editorLayer, obj->m_editorLayer2) : std::string("none");
+                };
+                auto before = tap0();
+                std::string results;
+                for (auto native : { true, false }) {
+                    editor->m_layerLockingEnabled = native;
+                    toggleInList(0, "lock-button");
+                    auto row = findLayerListPopup() ? findLayerListPopup()->getChildByIDRecursive("layer-0") : nullptr;
+                    auto lockBtn = row ? row->getChildByIDRecursive("lock-button") : nullptr;
+                    ui->selectAll();
+                    auto picked0 = false;
+                    for (auto obj : CCArrayExt<GameObject*>(ui->getSelectedObjects())) {
+                        if (obj->m_editorLayer == 0) picked0 = true;
+                    }
+                    ui->deselectAll();
+                    results += fmt::format(" | GD locking={}: lock shown={} locked={} GD locked 0={} tap={} select all picks 0={}",
+                        native, lockBtn && lockBtn->isVisible(), layer_visibility::isLocked(editor, 0),
+                        editor->isLayerLocked(0), tap0(), picked0);
+                    toggleInList(0, "lock-button");
+                    results += fmt::format(" unlocked tap={}", tap0());
+                }
+                log::info("[layer-audit] lock 0: before tap={}{}", before, results);
+            } },
             { "hide for shot", [ui] {
                 ui->m_editorLayer->m_currentLayer = 5;
                 ui->updateGroupIDLabel();

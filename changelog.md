@@ -1,3 +1,7 @@
+# v1.0.0-beta.7
+
+- Layer 0 can now be locked from the layer list. Before, it had no lock button, and most levels keep their objects on layer 0.
+
 # v1.0.0-beta.6
 
 - Added a layer list. Tap the green list button at the left end of the layer row to see every layer that has objects, with its name and object count. The current layer is highlighted. Tap a layer to go to it. Use the search box to find a layer by number or name.
