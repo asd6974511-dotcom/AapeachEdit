@@ -1,4 +1,4 @@
-# Unreleased
+# v1.0.0-beta.9
 
 - Scripts can now be deleted from the Run Script popup with the trash button. Your own scripts are deleted from the scripts folder; the scripts that come with AapeachEdit are only removed from the list, and the Restore button brings them back.
 
