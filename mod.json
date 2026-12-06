@@ -1,6 +1,6 @@
 {
   "geode": "6.1.0",
-  "version": "v1.0.0-beta.7",
+  "version": "v1.0.0-beta.8",
   "gd": {
     "win": "2.2091",
     "android": "2.2091"
@@ -22,6 +22,9 @@
     "alphalaneous.editortab_api": ">=3.0.0-beta.9"
   },
   "resources": {
+    "files": [
+      "js-scripts/*.js"
+    ],
     "spritesheets": {
       "UISheet": [
         "resources/*.png"
@@ -226,6 +229,12 @@
       "name": "Group Summary Button",
       "description": "Show a button for opening <co>Group Summary</c> in the editor toolbar. You can alternatively set a keybind for opening <co>Group Summary</c>.",
       "enable-if-description": "This feature is Supporter-only, but will be free soon!"
+    },
+    "run-script-button": {
+      "type": "bool",
+      "default": false,
+      "name": "Run Script Button",
+      "description": "Show a button for running <cj>JavaScript</c> scripts in the editor toolbar. Scripts can create, move, rotate, select and group objects. Put your own <cy>.js</c> files in the scripts folder (folder button in the <cj>Run Script</c> popup). Scripts that run for over 10 seconds without a break are stopped."
     },
     "trigger-indicator-section": {
       "type": "title",

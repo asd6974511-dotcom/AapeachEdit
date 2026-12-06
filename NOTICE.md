@@ -10,4 +10,6 @@ The AapeachEdit sources are distributed under the GNU Lesser General Public Lice
 
 The build links wolfSSL 5.8.0-stable, whose applicable files allow GPLv2 or any later version. The combined distribution includes GPLv3 terms and leaves the AapeachEdit source files under LGPLv3. wolfSSL retains its copyright and license notices. Use the [exact wolfSSL source](https://github.com/wolfSSL/wolfssl/tree/b077c81eb635392e694ccedbab8b644297ec0285) and its [COPYING notice](https://github.com/wolfSSL/wolfssl/blob/b077c81eb635392e694ccedbab8b644297ec0285/COPYING).
 
+Scripting uses [QuickJS](https://github.com/HJfod/quickjs/tree/3073f115360a38641696d7bb57cd9877a5617d41), HJfod's fork of QuickJS-NG, under the MIT License. QuickJS retains its copyright and license notices; the build fetches its source from that commit.
+
 The game and standalone Geode dependencies are obtained separately. See [BUILD.md](BUILD.md) for versions, links, and build options.

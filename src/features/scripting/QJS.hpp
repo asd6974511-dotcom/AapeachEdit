@@ -1,3 +1,4 @@
+// Modified for AapeachEdit by Aapeach on 2026-12-06. See MODIFICATIONS.md.
 #pragma once
 
 #include <quickjs.h>
@@ -218,6 +219,8 @@ namespace qjs {
 
         ~Module();
     };
+
+    std::string describeError(Value const& error);
 
     struct Promise final {
         Value value;

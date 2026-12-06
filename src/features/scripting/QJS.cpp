@@ -1,3 +1,4 @@
+// Modified for AapeachEdit by Aapeach on 2026-12-06. See MODIFICATIONS.md.
 #include "QJS.hpp"
 
 using namespace qjs;
@@ -219,7 +220,7 @@ Value Context::createNumber(double value) {
     return Value::own(*this, JS_NewFloat64(m_ctx, value));
 }
 Value Context::createString(std::string_view value) {
-    return Value::own(*this, JS_NewString(m_ctx, value.data()));
+    return Value::own(*this, JS_NewStringLen(m_ctx, value.data(), value.size()));
 }
 Value Context::createArray() {
     return Value::own(*this, JS_NewArray(m_ctx));
@@ -260,16 +261,14 @@ Result<Module> Context::eval(std::string_view code, std::string_view filename) {
         m_ctx, code.data(), code.size(), filename.data(),
         JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_STRICT | JS_EVAL_FLAG_COMPILE_ONLY
     ));
-    log::info("module returned: {}", mod.getTypeName());
     if (mod.isException()) {
-        return Err(this->getException().toString());
+        return Err(describeError(this->getException()));
     }
     auto modValue = std::move(mod).takeValue();
     auto def = static_cast<JSModuleDef*>(JS_VALUE_GET_PTR(modValue));
     auto eval = Value::own(*this, JS_EvalFunction(m_ctx, modValue));
-    log::info("eval returned: {}", eval.getTypeName());
     if (eval.isException()) {
-        return Err(this->getException().toString());
+        return Err(describeError(this->getException()));
     }
     return Ok(Module::own(*this, def, std::move(eval)));
 }
@@ -458,7 +457,7 @@ void Value::setProperty(std::string_view prop, Value other, bool readonly) {
 void Value::setPropertyBare(std::string_view prop, std::function<CppFunction> get, std::function<CppFunction> set) {
     auto ctx = std::get_if<0>(&m_ctxOrRt);
     if (!ctx) return;
-    auto atom = JS_NewAtom(ctx->getRaw(), prop.data());
+    auto atom = JS_NewAtomLen(ctx->getRaw(), prop.data(), prop.size());
     JS_DefinePropertyGetSet(
         ctx->getRaw(), m_value, atom,
         ctx->createFunctionBare("", get).takeValue(),
@@ -494,10 +493,12 @@ Value Value::call(Value self, std::vector<Value> const& args) {
 
     std::vector<JSValue> mapped;
     mapped.reserve(args.size());
-    for (auto arg : args) {
-        mapped.push_back(std::move(arg).takeValue());
+    // JS_Call does not take ownership of the arguments, so they stay owned
+    // by the Value objects and are freed with them
+    for (auto const& arg : args) {
+        mapped.push_back(arg.m_value);
     }
-    return Value::own(*ctx, JS_Call(ctx->getRaw(), m_value, std::move(self).takeValue(), mapped.size(), mapped.data()));
+    return Value::own(*ctx, JS_Call(ctx->getRaw(), m_value, self.m_value, mapped.size(), mapped.data()));
 }
 
 std::optional<int64_t> Value::getLength() const {
@@ -519,7 +520,8 @@ std::optional<Value> Value::getArrayItem(uint32_t prop) const {
     }
     auto value = JS_GetProperty(ctx->getRaw(), m_value, atom);
     JS_FreeAtom(ctx->getRaw(), atom);
-    return Value::copy(*ctx, value);
+    // JS_GetProperty gives a new reference
+    return Value::own(*ctx, value);
 }
 std::vector<Value> Value::getArrayItems() const {
     auto ctx = std::get_if<0>(&m_ctxOrRt);
@@ -535,14 +537,15 @@ std::vector<Value> Value::getArrayItems() const {
 std::optional<Value> Value::getProperty(std::string_view prop) const {
     auto ctx = std::get_if<0>(&m_ctxOrRt);
     if (!ctx) return std::nullopt;
-    auto atom = JS_NewAtom(ctx->getRaw(), prop.data());
+    auto atom = JS_NewAtomLen(ctx->getRaw(), prop.data(), prop.size());
     if (JS_HasProperty(ctx->getRaw(), m_value, atom) != true) {
         JS_FreeAtom(ctx->getRaw(), atom);
         return std::nullopt;
     }
     auto value = JS_GetProperty(ctx->getRaw(), m_value, atom);
     JS_FreeAtom(ctx->getRaw(), atom);
-    return Value::copy(*ctx, value);
+    // JS_GetProperty gives a new reference
+    return Value::own(*ctx, value);
 }
 std::vector<std::string> Value::getPropertyNames() const {
     auto ctx = std::get_if<0>(&m_ctxOrRt);
@@ -550,7 +553,7 @@ std::vector<std::string> Value::getPropertyNames() const {
 
     JSPropertyEnum* props = nullptr;
     uint32_t propCount;
-    if (JS_GetOwnPropertyNames(ctx->getRaw(), &props, &propCount, m_value, JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) <= 0) {
+    if (JS_GetOwnPropertyNames(ctx->getRaw(), &props, &propCount, m_value, JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) < 0) {
         return {};
     }
 
@@ -569,14 +572,14 @@ std::unordered_map<std::string, Value> Value::getProperties() const {
 
     JSPropertyEnum* props = nullptr;
     uint32_t propCount;
-    if (JS_GetOwnPropertyNames(ctx->getRaw(), &props, &propCount, m_value, JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) <= 0) {
+    if (JS_GetOwnPropertyNames(ctx->getRaw(), &props, &propCount, m_value, JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) < 0) {
         return {};
     }
 
     std::unordered_map<std::string, Value> ret;
     for (uint32_t i = 0; i < propCount; i += 1) {
         auto raw = JS_AtomToCString(ctx->getRaw(), props[i].atom);
-        auto prop = Value::copy(*ctx, JS_GetProperty(ctx->getRaw(), m_value, props[i].atom));
+        auto prop = Value::own(*ctx, JS_GetProperty(ctx->getRaw(), m_value, props[i].atom));
         ret.insert({ raw, prop });
         JS_FreeCString(ctx->getRaw(), raw);
     }
@@ -635,6 +638,21 @@ Module Module::own(Context ctx, JSModuleDef* modValue, Value modulePromise) {
     return Module(std::move(ctx), modValue, std::move(modulePromise));
 }
 
+// Error message with the line it came from, if the error has a stack
+std::string qjs::describeError(Value const& error) {
+    auto msg = error.toString();
+    if (error.isObject()) {
+        if (auto stack = error.getProperty("stack"); stack && stack->isString()) {
+            auto trace = stack->toString();
+            string::trimIP(trace);
+            if (!trace.empty()) {
+                msg += "\n" + trace;
+            }
+        }
+    }
+    return msg;
+}
+
 Result<std::optional<Value>> Module::tick() {
     auto ctx = m_ctx.getRaw();
     auto state = m_promise.getPromiseState();
@@ -648,22 +666,29 @@ Result<std::optional<Value>> Module::tick() {
 
         case JS_PROMISE_PENDING: {
             JSContext* next;
-            // Try ticking the runtime once to resolve existing Promises
-            if (JS_ExecutePendingJob(JS_GetRuntime(ctx), &next) >= 0) {
-                return Ok(std::nullopt);
+            // Run every Promise job that is ready
+            while (true) {
+                auto ret = JS_ExecutePendingJob(JS_GetRuntime(ctx), &next);
+                if (ret == 0) break;
+                if (ret < 0) {
+                    return Err(describeError(m_ctx.getException()));
+                }
             }
-            // If that failed, return error
-            else {
-                auto exp = m_ctx.getException().toString();
-                log::info("error: {}", exp);
-                return Err(exp);
+            auto after = m_promise.getPromiseState();
+            if (after && *after == JS_PROMISE_FULFILLED) {
+                return Ok(m_promise.getPromiseResult());
             }
+            if (after && *after == JS_PROMISE_REJECTED) {
+                return Err(describeError(*m_promise.getPromiseResult()));
+            }
+            return Ok(std::nullopt);
         } break;
 
         case JS_PROMISE_REJECTED: {
-            return Err(m_promise.getPromiseResult()->toString());
+            return Err(describeError(*m_promise.getPromiseResult()));
         } break;
     }
+    return Ok(std::nullopt);
 }
 
 Module::Module(Module const& other)

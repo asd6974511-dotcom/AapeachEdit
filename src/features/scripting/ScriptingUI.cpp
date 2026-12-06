@@ -1,7 +1,12 @@
+// Modified for AapeachEdit by Aapeach on 2026-12-06. See MODIFICATIONS.md.
 #include "ScriptingUI.hpp"
 #include <Geode/modify/EditorUI.hpp>
 #include <Geode/ui/TextArea.hpp>
 #include <Geode/ui/Notification.hpp>
+#include <Geode/ui/TextInput.hpp>
+#include <Geode/binding/FLAlertLayer.hpp>
+#include <Geode/binding/ButtonSprite.hpp>
+#include <Geode/utils/file.hpp>
 #include <Geode/utils/ColorProvider.hpp>
 #include <utils/Editor.hpp>
 
@@ -159,7 +164,8 @@ bool RunScriptPopup::init() {
             ->setAxisReverse(true)
             ->setGap(2.5f)
     );
-    m_mainLayer->addChildAtPosition(m_list, Anchor::Left, ccp(10, -m_list->getContentHeight() / 2));
+    // ScrollLayer is anchored at its center, so it goes where its background is
+    m_mainLayer->addChildAtPosition(m_list, Anchor::Left, ccp(m_list->getContentWidth() / 2 + 10, 0));
 
     m_logsList = ScrollLayer::create(ccp(170, 200));
 
@@ -176,8 +182,7 @@ bool RunScriptPopup::init() {
             ->setAxisReverse(true)
     );
     m_mainLayer->addChildAtPosition(
-        m_logsList, Anchor::Right,
-        ccp(-m_logsList->getContentWidth() - 10, -m_logsList->getContentHeight() / 2)
+        m_logsList, Anchor::Right, ccp(-m_logsList->getContentWidth() / 2 - 10, 0)
     );
 
     auto reloadSpr = CCSprite::createWithSpriteFrameName("GJ_replayBtn_001.png");
@@ -185,7 +190,17 @@ bool RunScriptPopup::init() {
     auto reloadBtn = CCMenuItemSpriteExtra::create(
         reloadSpr, this, menu_selector(RunScriptPopup::onReload)
     );
+    reloadBtn->setID("reload-button");
     m_buttonMenu->addChildAtPosition(reloadBtn, Anchor::BottomLeft, ccp(20, 20));
+
+    // Where to put your own scripts
+    auto folderSpr = CCSprite::createWithSpriteFrameName("gj_folderBtn_001.png");
+    folderSpr->setScale(.55f);
+    auto folderBtn = CCMenuItemSpriteExtra::create(
+        folderSpr, this, menu_selector(RunScriptPopup::onFolder)
+    );
+    folderBtn->setID("folder-button");
+    m_buttonMenu->addChildAtPosition(folderBtn, Anchor::BottomLeft, ccp(48, 20));
 
     // On first boot try reloading scripts fully
     static bool LOADED_SCRIPTS = false;
@@ -261,6 +276,18 @@ void RunScriptPopup::updateLogs() {
     m_logsList->m_contentLayer->updateLayout();
 }
 
+void RunScriptPopup::onFolder(CCObject*) {
+    auto dir = Mod::get()->getConfigDir() / "scripts";
+    (void)file::createDirectoryAll(dir);
+    if (!file::openFolder(dir)) {
+        FLAlertLayer::create(
+            "Scripts Folder",
+            fmt::format("Put your own <cj>.js</c> scripts in:\n<cy>{}</c>", dir.string()),
+            "OK"
+        )->show();
+    }
+}
+
 void RunScriptPopup::onReload(CCObject* sender) {
     s_selected.reset();
     ScriptManager::get()->reloadScripts();
@@ -301,7 +328,6 @@ class $modify(ScriptingUI, EditorUI) {
         if (!EditorUI::init(lel))
             return false;
 
-        // todo: stabilize feature
         if (!Mod::get()->getSettingValue<bool>("run-script-button")) {
             return true;
         }
@@ -309,6 +335,7 @@ class $modify(ScriptingUI, EditorUI) {
         if (auto menu = this->querySelector("editor-buttons-menu")) {
             auto spr = EditorButtonSprite::createWithSpriteFrameName("script.png"_spr, .85f, EditorBaseColor::LightBlue);
             auto btn = CCMenuItemSpriteExtra::create(spr, this, menu_selector(ScriptingUI::onScripts));
+            btn->setID("run-script-button"_spr);
             btn->setContentSize(ccp(40, 40));
             menu->addChild(btn);
             menu->updateLayout();
@@ -325,3 +352,124 @@ class $modify(ScriptingUI, EditorUI) {
         RunScriptPopup::create()->show();
     }
 };
+
+// The popup for a script's input() call
+class ScriptInputPopup : public Popup {
+protected:
+    std::weak_ptr<JsScript> m_script;
+    std::vector<ScriptInput> m_items;
+    std::vector<TextInput*> m_inputs;
+    bool m_answered = false;
+
+    bool init(std::shared_ptr<JsScript> script, std::string const& title, std::vector<ScriptInput> const& items) {
+        constexpr float ROW_HEIGHT = 42.f;
+        auto height = 85.f + ROW_HEIGHT * items.size();
+        if (!Popup::init(300, std::min(height, 300.f)))
+            return false;
+
+        m_script = script;
+        m_items = items;
+        this->setTitle(title);
+
+        auto rows = CCNode::create();
+        rows->setContentSize(ccp(270, ROW_HEIGHT * items.size()));
+        rows->setID("inputs");
+        float y = rows->getContentHeight();
+        for (auto const& item : items) {
+            y -= ROW_HEIGHT;
+            auto row = CCNode::create();
+            row->setContentSize(ccp(270, ROW_HEIGHT));
+            row->setID(fmt::format("input-{}", item.key));
+
+            auto name = CCLabelBMFont::create(item.name.c_str(), "bigFont.fnt");
+            name->setAnchorPoint(ccp(0, .5f));
+            name->limitLabelWidth(140, .45f, .1f);
+            row->addChildAtPosition(name, Anchor::Left, ccp(0, item.description ? 7 : 0));
+
+            if (item.description) {
+                auto desc = CCLabelBMFont::create(item.description->c_str(), "chatFont.fnt");
+                desc->setAnchorPoint(ccp(0, .5f));
+                desc->limitLabelWidth(140, .5f, .1f);
+                desc->setColor(ccc3(200, 200, 200));
+                row->addChildAtPosition(desc, Anchor::Left, ccp(0, -9));
+            }
+
+            auto input = TextInput::create(115, item.type == ScriptInput::Type::String ? "Text" : "Num");
+            switch (item.type) {
+                case ScriptInput::Type::Int: input->setCommonFilter(CommonFilter::Int); break;
+                case ScriptInput::Type::Number: input->setCommonFilter(CommonFilter::Float); break;
+                case ScriptInput::Type::String: input->setCommonFilter(CommonFilter::Any); break;
+            }
+            input->setString(item.defaultValue);
+            row->addChildAtPosition(input, Anchor::Right, ccp(-57.5f, 0));
+            m_inputs.push_back(input);
+
+            rows->addChildAtPosition(row, Anchor::BottomLeft, ccp(0, y), ccp(0, 0));
+        }
+        rows->setAnchorPoint(ccp(.5f, .5f));
+        auto scale = std::min(1.f, (m_mainLayer->getContentHeight() - 85.f) / std::max(rows->getContentHeight(), 1.f));
+        rows->setScale(scale);
+        m_mainLayer->addChildAtPosition(rows, Anchor::Center, ccp(0, 2));
+
+        auto okSpr = ButtonSprite::create("Run", "goldFont.fnt", "GJ_button_01.png", .8f);
+        okSpr->setScale(.8f);
+        auto okBtn = CCMenuItemSpriteExtra::create(okSpr, this, menu_selector(ScriptInputPopup::onOK));
+        okBtn->setID("run-button");
+        m_buttonMenu->addChildAtPosition(okBtn, Anchor::Bottom, ccp(0, 22));
+
+        return true;
+    }
+
+    void onOK(CCObject*) {
+        std::unordered_map<std::string, std::string> values;
+        for (size_t i = 0; i < m_items.size(); i += 1) {
+            auto const& item = m_items[i];
+            auto text = m_inputs[i]->getString();
+            bool valid = true;
+            switch (item.type) {
+                case ScriptInput::Type::Int: valid = numFromString<int>(text).isOk(); break;
+                case ScriptInput::Type::Number: valid = numFromString<double>(text).isOk(); break;
+                case ScriptInput::Type::String: break;
+            }
+            if (!valid) {
+                Notification::create(fmt::format("\"{}\" needs a number", item.name), NotificationIcon::Error)->show();
+                return;
+            }
+            values[item.key] = text;
+        }
+        m_answered = true;
+        auto script = m_script.lock();
+        this->onClose(nullptr);
+        if (script) {
+            script->submitInput(values);
+        }
+    }
+
+    void onClose(CCObject* sender) override {
+        if (!m_answered) {
+            m_answered = true;
+            if (auto script = m_script.lock()) {
+                script->cancelInput();
+            }
+        }
+        Popup::onClose(sender);
+    }
+
+public:
+    static ScriptInputPopup* create(std::shared_ptr<JsScript> script, std::string const& title, std::vector<ScriptInput> const& items) {
+        auto ret = new ScriptInputPopup();
+        if (ret->init(script, title, items)) {
+            ret->autorelease();
+            return ret;
+        }
+        delete ret;
+        return nullptr;
+    }
+};
+
+void showScriptInputPopup(std::shared_ptr<JsScript> script, std::string const& title, std::vector<ScriptInput> const& items) {
+    if (auto popup = ScriptInputPopup::create(script, title, items)) {
+        popup->setID("script-input-popup"_spr);
+        popup->show();
+    }
+}

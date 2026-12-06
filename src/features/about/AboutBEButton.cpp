@@ -120,6 +120,8 @@ class $modify(AboutBEPauseLayer, EditorPauseLayer) {
 #include "../LayerNames.hpp"
 #include "../LayerList.hpp"
 #include "../LayerVisibility.hpp"
+#include "../scripting/Scripting.hpp"
+#include <Geode/ui/TextInput.hpp>
 
 class $modify(AapeachEditUITestMenu, MenuLayer) {
     $override
@@ -682,6 +684,222 @@ class $modify(AapeachEditUITestMenu, MenuLayer) {
         ui->runAction(CCSequence::create(actions));
     }
 
+    static std::shared_ptr<JsScript> findScript(std::string const& title) {
+        for (auto script : ScriptManager::get()->getScripts()) {
+            if (script->getTitle() == title) return script;
+        }
+        log::warn("[script-audit] no script '{}'", title);
+        return nullptr;
+    }
+
+    static void logScript(char const* step, std::shared_ptr<JsScript> script) {
+        if (!script) return;
+        std::string logs;
+        for (auto const& entry : script->getLastRunLogs()) {
+            logs += fmt::format(" | [{}] {}", static_cast<int>(entry.level), entry.message);
+        }
+        log::info("[script-audit] {}: running={}{}", step, script->isRunning(), logs);
+    }
+
+    static CCNode* findInputPopup() {
+        auto scene = CCDirector::get()->getRunningScene();
+        return scene ? scene->getChildByID("script-input-popup"_spr) : nullptr;
+    }
+
+    static void collectInputs(CCNode* node, std::vector<TextInput*>& out) {
+        for (auto child : CCArrayExt<CCNode*>(node->getChildren())) {
+            if (auto input = typeinfo_cast<TextInput*>(child)) out.push_back(input);
+            else collectInputs(child, out);
+        }
+    }
+
+    // Fills the input popup (empty strings keep the default) and presses Run
+    static void answerInput(char const* step, std::vector<std::string> const& values) {
+        auto popup = findInputPopup();
+        if (!popup) {
+            log::warn("[script-audit] {}: no input popup", step);
+            return;
+        }
+        std::vector<TextInput*> inputs;
+        collectInputs(popup, inputs);
+        std::string shown;
+        for (size_t i = 0; i < inputs.size(); i += 1) {
+            shown += fmt::format(" '{}'", inputs[i]->getString());
+            if (i < values.size() && !values[i].empty()) inputs[i]->setString(values[i]);
+        }
+        log::info("[script-audit] {}: input popup with {} inputs, defaults{}", step, inputs.size(), shown);
+        activateIn(popup, "run-button");
+        log::info("[script-audit] {}: input popup closed={}", step, findInputPopup() == nullptr);
+    }
+
+    static std::string describeSelected(EditorUI* ui) {
+        std::string out;
+        for (auto obj : CCArrayExt<GameObject*>(ui->getSelectedObjects())) {
+            std::string groups;
+            if (obj->m_groups) {
+                for (short i = 0; i < obj->m_groupCount; i += 1) groups += fmt::format("{},", obj->m_groups->at(i));
+            }
+            out += fmt::format(" ({:.0f},{:.0f} r{:.0f} g{})", obj->getPositionX(), obj->getPositionY(), obj->getRotation(), groups);
+        }
+        return out;
+    }
+
+    // Saves what is on screen, since screenshots from outside the game can
+    // come out stale
+    static void saveShot(char const* name) {
+        auto size = CCDirector::get()->getWinSize();
+        auto tex = CCRenderTexture::create(size.width, size.height);
+        tex->begin();
+        CCDirector::get()->getRunningScene()->visit();
+        tex->end();
+        auto path = Mod::get()->getSaveDir() / fmt::format("{}.png", name);
+        auto image = tex->newCCImage(true);
+        auto saved = image && image->saveToFile(path.string().c_str(), false);
+        CC_SAFE_RELEASE(image);
+        log::info("[script-audit] saved shot {} = {}", path.string(), saved);
+    }
+
+    static void auditScripts(EditorUI* ui) {
+        // Test scripts in the user scripts folder
+        auto dir = Mod::get()->getConfigDir() / "scripts";
+        (void)file::createDirectoryAll(dir);
+        (void)file::writeString(dir / "zz-audit.js",
+            "/// @name Audit\n"
+            "const a = editor.createObject(1, 300, 300);\n"
+            "print(`created id=${a.id} x=${a.x} y=${a.y}`);\n"
+            "a.x = 330; a.y = 345;\n"
+            "print(`moved x=${a.x} y=${a.y}`);\n"
+            "a.rotation = 45; print(`rotation=${a.rotation}`);\n"
+            "a.layer = 4; print(`layer=${a.layer}`);\n"
+            "print(`addGroup=${a.addGroup(77)} groups=${a.groups}`);\n"
+            "a.removeGroup(77); print(`after remove groups=${a.groups.length}`);\n"
+            "const before = editor.getAllObjects().length;\n"
+            "a.delete();\n"
+            "print(`all before=${before} after=${editor.getAllObjects().length}`);\n"
+            "print(`layer=${editor.getCurrentLayer()} center=${JSON.stringify(editor.getViewCenter())}`);\n"
+        );
+        (void)file::writeString(dir / "zz-error.js", "/// @name Error Test\nprint('before');\nnotAFunction();\n");
+        (void)file::writeString(dir / "zz-loop.js", "/// @name Loop Test\nwhile (true) {}\n");
+        (void)file::writeString(dir / "zz-badtag.js", "/// @name Bad Tag\n/// @nope x\nprint('x');\n");
+
+        auto steps = std::vector<std::pair<char const*, std::function<void()>>> {
+            { "open popup", [ui] {
+                auto btn = ui->getChildByIDRecursive("run-script-button"_spr);
+                log::info("[script-audit] run script button found={} visible={}", btn != nullptr, btn && btn->isVisible());
+                if (auto item = typeinfo_cast<CCMenuItemSpriteExtra*>(btn)) item->activate();
+            } },
+            { "list", [] {
+                std::string list;
+                for (auto script : ScriptManager::get()->getScripts()) {
+                    list += fmt::format(" | {} by {} runnable={}", script->getTitle(), script->getAuthor(), script->canRun());
+                }
+                log::info("[script-audit] scripts:{}", list);
+                logScript("bad tag", findScript("Bad Tag"));
+            } },
+            { "audit", [] {
+                auto script = findScript("Audit");
+                if (script) script->run();
+                logScript("audit", script);
+            } },
+            { "error", [] {
+                auto script = findScript("Error Test");
+                if (script) script->run();
+                logScript("error", script);
+            } },
+            { "circle", [] {
+                if (auto script = findScript("Create Circle")) script->run();
+            } },
+            { "circle input", [ui] {
+                answerInput("circle", { "", "8", "60" });
+                logScript("circle", findScript("Create Circle"));
+                log::info("[script-audit] circle selected {}:{}", ui->getSelectedObjects()->count(), describeSelected(ui));
+            } },
+            { "groups", [] {
+                if (auto script = findScript("Number Groups")) script->run();
+            } },
+            { "groups input", [ui] {
+                answerInput("groups", { "100", "2" });
+                logScript("groups", findScript("Number Groups"));
+                log::info("[script-audit] groups selected:{}", describeSelected(ui));
+            } },
+            { "rotation", [] {
+                if (auto script = findScript("Random Rotation")) script->run();
+            } },
+            { "rotation input", [ui] {
+                answerInput("rotation", { "30" });
+                logScript("rotation", findScript("Random Rotation"));
+                log::info("[script-audit] rotation selected:{}", describeSelected(ui));
+            } },
+            { "deselect random", [ui] {
+                auto script = findScript("Deselect random");
+                if (script) script->run();
+                logScript("deselect random", script);
+                log::info("[script-audit] after deselect random: {} selected", ui->getSelectedObjects()->count());
+            } },
+            { "cancel", [] {
+                if (auto script = findScript("Number Groups")) script->run();
+            } },
+            { "cancel input", [] {
+                if (auto popup = typeinfo_cast<FLAlertLayer*>(findInputPopup())) popup->keyBackClicked();
+                logScript("cancel", findScript("Number Groups"));
+                log::info("[script-audit] cancel: input popup closed={}", findInputPopup() == nullptr);
+            } },
+            { "loop", [] {
+                auto script = findScript("Loop Test");
+                auto start = std::chrono::steady_clock::now();
+                if (script) script->run();
+                auto secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+                log::info("[script-audit] loop stopped after {:.1f}s", secs);
+                logScript("loop", script);
+            } },
+            { "pending on exit", [] {
+                // Left waiting for input: must be stopped when the editor closes
+                if (auto script = findScript("Create Circle")) script->run();
+                log::info("[script-audit] waiting script running={}", findScript("Create Circle")->isRunning());
+            } },
+            { "close input", [] {
+                if (auto popup = typeinfo_cast<FLAlertLayer*>(findInputPopup())) popup->keyBackClicked();
+            } },
+            { "show logs", [ui] {
+                auto popups = CCDirector::get()->getRunningScene()->getChildrenCount();
+                log::info("[script-audit] scene children={}", popups);
+                if (auto script = findScript("Create Circle")) script->run();
+                answerInput("shot", { "", "16", "120" });
+            } },
+            { "wait", [] { saveShot("script-popup"); } },
+            { "wait 2", [] {} },
+            { "wait 3", [] {} },
+            { "wait 4", [] {} },
+            { "wait 5", [] {} },
+            { "wait 6", [] {} },
+            { "wait 7", [] {} },
+            { "wait 8", [] {} },
+            { "wait 9", [] {} },
+            { "wait 10", [] {} },
+            { "wait 11", [] {} },
+            { "wait 12", [] {} },
+            { "wait 13", [] {} },
+            { "wait 14", [] {} },
+            { "wait 15", [] {} },
+            { "input for shot", [] {
+                // Left open for a screenshot of the input popup
+                if (auto script = findScript("Number Groups")) script->run();
+            } },
+            { "input wait", [] {} },
+            { "input wait 2", [] {} },
+            { "input shot", [] { saveShot("script-input"); } },
+        };
+        auto actions = CCArray::create();
+        for (auto& [name, step] : steps) {
+            actions->addObject(CallFuncExt::create([name, step] {
+                log::info("[script-audit] step {}", name);
+                step();
+            }));
+            actions->addObject(CCDelayTime::create(.4f));
+        }
+        ui->runAction(CCSequence::create(actions));
+    }
+
     static void auditQuickSave(LevelEditorLayer* editor) {
         auto level = editor->m_level;
         if (!Mod::get()->getSettingValue<bool>("quick-save")) {
@@ -703,6 +921,9 @@ class $modify(AapeachEditUITestMenu, MenuLayer) {
         auto level = GJGameLevel::create();
         level->m_levelType = GJLevelType::Editor;
         level->m_levelName = "AapeachEdit UI Test";
+        if (Loader::get()->getLaunchFlag("aapeachedit-script-audit")) {
+            Mod::get()->setSettingValue("run-script-button", true);
+        }
         if (auto scene = LevelEditorLayer::scene(level, false)) {
             CCDirector::get()->replaceScene(scene);
             Loader::get()->queueInMainThread([] {
@@ -724,6 +945,9 @@ class $modify(AapeachEditUITestMenu, MenuLayer) {
                     }
                     if (Loader::get()->getLaunchFlag("aapeachedit-layer-audit")) {
                         auditLayerRow(ui);
+                    }
+                    if (Loader::get()->getLaunchFlag("aapeachedit-script-audit")) {
+                        auditScripts(ui);
                     }
                 }
             });

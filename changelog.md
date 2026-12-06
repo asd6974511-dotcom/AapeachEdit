@@ -1,3 +1,9 @@
+# v1.0.0-beta.8
+
+- Added scripting, which BetterEdit planned but never finished. Turn on <cy>Run Script Button</c> in the mod settings to get a script button in the editor toolbar. Scripts are small JavaScript files that can create, move, rotate, select, delete and group objects, and ask for values in a popup.
+- Comes with four scripts: Create Circle, Number Groups, Random Rotation and Deselect Random. Put your own <cj>.js</c> scripts in the scripts folder; the folder button in the Run Script popup opens it.
+- A script that runs for over 10 seconds without a break is stopped, so a mistake can't freeze the game. Scripts are also stopped when you leave the editor.
+
 # v1.0.0-beta.7
 
 - Layer 0 can now be locked from the layer list. Before, it had no lock button, and most levels keep their objects on layer 0.

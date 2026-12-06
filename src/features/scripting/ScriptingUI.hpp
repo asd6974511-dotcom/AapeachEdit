@@ -1,3 +1,4 @@
+// Modified for AapeachEdit by Aapeach on 2026-12-06. See MODIFICATIONS.md.
 #include "Scripting.hpp"
 #include <Geode/loader/Mod.hpp>
 #include <Geode/binding/LevelEditorLayer.hpp>
@@ -47,6 +48,7 @@ protected:
     void updateLogs();
 
     void onReload(CCObject*);
+    void onFolder(CCObject*);
 
     friend class ScriptNode;
 

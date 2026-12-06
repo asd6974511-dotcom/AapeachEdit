@@ -1,6 +1,8 @@
+// Modified for AapeachEdit by Aapeach on 2026-12-06. See MODIFICATIONS.md.
 #pragma once
 
-#include <filesystem>
+#include <asp/fs/Path.hpp>
+#include <chrono>
 #include <Geode/binding/GameObject.hpp>
 #include <Geode/utils/VersionInfo.hpp>
 #include <Geode/utils/cocos.hpp>
@@ -8,6 +10,22 @@
 #include "QJS.hpp"
 
 using namespace geode::prelude;
+
+// One value asked for by a script's input() call
+struct ScriptInput final {
+    enum class Type {
+        Int,
+        Number,
+        String,
+    };
+
+    // The key of the value in the object input() gives back
+    std::string key;
+    Type type;
+    std::string name;
+    std::optional<std::string> description;
+    std::string defaultValue;
+};
 
 class JsScript final : public std::enable_shared_from_this<JsScript> {
 public:
@@ -23,7 +41,7 @@ public:
     };
 
 private:
-    std::filesystem::path m_path;
+    asp::fs::Path m_path;
     std::string m_data;
     std::string m_title;
     std::string m_author;
@@ -32,9 +50,16 @@ private:
     bool m_queuedLogEvent = false;
     bool m_runnable = true;
     bool m_finished = true;
+    // Scripts are stopped if they run for too long without a break, so an
+    // endless loop can not freeze the game
+    std::chrono::steady_clock::time_point m_deadline;
+    bool m_timedOut = false;
     qjs::Runtime m_runtime = qjs::Runtime::null();
     qjs::Context m_ctx = qjs::Context::null();
     qjs::Module m_module = qjs::Module::null();
+    // The promise of an input() call that is waiting for the input popup
+    std::optional<qjs::Promise> m_pendingInput;
+    std::vector<ScriptInput> m_pendingInputItems;
 
     void log(Log::Level level, std::string_view message);
 
@@ -43,19 +68,34 @@ private:
         this->log(level, fmt::format(fmt, std::forward<Args>(args)...));
     }
 
-public:
-    static std::shared_ptr<JsScript> create(std::filesystem::path const& path);
+    void startDeadline();
+    void setupGlobals();
+    void freeRuntime();
+    void logError(std::string const& error);
 
-    std::filesystem::path getPath() const;
+public:
+    static std::shared_ptr<JsScript> create(asp::fs::Path const& path);
+
+    asp::fs::Path getPath() const;
     std::string getTitle() const;
     std::string getAuthor() const;
     VersionInfo getVersion() const;
     std::vector<Log> getLastRunLogs() const;
     Log::Level getLastRunSeverity() const;
     bool canRun() const;
+    bool isRunning() const;
 
     bool run();
     bool tick();
+    // Stops the script if it is running, for example when the editor closes
+    void stop(bool quiet = false);
+
+    // Answers to a pending input() call
+    void submitInput(std::unordered_map<std::string, std::string> const& values);
+    void cancelInput();
+
+    // Seconds a script may run without waiting on anything
+    static constexpr int TIME_LIMIT = 10;
 };
 
 struct JsScriptLoggedEvent : public Event<JsScriptLoggedEvent, bool(), std::shared_ptr<JsScript>> {
@@ -74,4 +114,8 @@ public:
     void reloadScripts();
 
     bool tickAll();
+    void stopAll();
 };
+
+// Opens the popup for a script's input() call. Defined in ScriptingUI.cpp
+void showScriptInputPopup(std::shared_ptr<JsScript> script, std::string const& title, std::vector<ScriptInput> const& items);
