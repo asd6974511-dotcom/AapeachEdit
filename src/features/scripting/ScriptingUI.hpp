@@ -29,17 +29,20 @@ protected:
 
     void onRun(CCObject*);
     void onLogs(CCObject*);
+    void onDelete(CCObject*);
 
 public:
     static ScriptNode* create(RunScriptPopup* popup, std::shared_ptr<JsScript> script, float width);
 
     void updateState();
+    std::shared_ptr<JsScript> getScript() const { return m_script; }
 };
 
 class RunScriptPopup : public Popup {
 protected:
     ScrollLayer* m_list;
     ScrollLayer* m_logsList;
+    CCMenuItemSpriteExtra* m_restoreBtn;
     ListenerHandle m_logListener;
     static std::weak_ptr<JsScript> s_selected;
 
@@ -49,6 +52,8 @@ protected:
 
     void onReload(CCObject*);
     void onFolder(CCObject*);
+    void onScriptDeleted();
+    void onRestore(CCObject*);
 
     friend class ScriptNode;
 

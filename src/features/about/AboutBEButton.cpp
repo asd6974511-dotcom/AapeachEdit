@@ -121,6 +121,7 @@ class $modify(AboutBEPauseLayer, EditorPauseLayer) {
 #include "../LayerList.hpp"
 #include "../LayerVisibility.hpp"
 #include "../scripting/Scripting.hpp"
+#include "../scripting/ScriptingUI.hpp"
 #include <Geode/ui/TextInput.hpp>
 
 class $modify(AapeachEditUITestMenu, MenuLayer) {
@@ -859,6 +860,76 @@ class $modify(AapeachEditUITestMenu, MenuLayer) {
             } },
             { "close input", [] {
                 if (auto popup = typeinfo_cast<FLAlertLayer*>(findInputPopup())) popup->keyBackClicked();
+            } },
+            { "delete", [] {
+                auto scene = CCDirector::get()->getRunningScene();
+                std::vector<CCNode*> buttons;
+                std::function<void(CCNode*)> collect = [&](CCNode* node) {
+                    for (auto child : CCArrayExt<CCNode*>(node->getChildren())) {
+                        if (child->getID() == "delete-button") buttons.push_back(child);
+                        collect(child);
+                    }
+                };
+                for (auto child : CCArrayExt<CCNode*>(scene->getChildren())) {
+                    if (typeinfo_cast<RunScriptPopup*>(child)) collect(child);
+                }
+                size_t user = 0;
+                for (auto script : ScriptManager::get()->getScripts()) user += script->isUserScript();
+                log::info("[script-audit] delete buttons={} user scripts={} all={}", buttons.size(), user, ScriptManager::get()->getScripts().size());
+                // Delete the Audit script, a user script
+                for (auto btn : buttons) {
+                    auto row = btn->getParent() ? btn->getParent()->getParent() : nullptr;
+                    auto node = typeinfo_cast<ScriptNode*>(row);
+                    if (node && node->getScript()->getTitle() == "Audit") {
+                        if (auto item = typeinfo_cast<CCMenuItemSpriteExtra*>(btn)) item->activate();
+                    }
+                }
+            } },
+            { "delete confirm", [] {
+                auto scene = CCDirector::get()->getRunningScene();
+                auto alert = typeinfo_cast<FLAlertLayer*>(scene->getChildByID("delete-script-popup"_spr));
+                log::info("[script-audit] delete popup found={}", alert != nullptr);
+                if (alert && alert->m_alertProtocol) {
+                    alert->m_alertProtocol->FLAlert_Clicked(alert, true);
+                    alert->keyBackClicked();
+                }
+                auto dir = Mod::get()->getConfigDir() / "scripts";
+                std::string list;
+                for (auto script : ScriptManager::get()->getScripts()) list += " | " + script->getTitle();
+                log::info("[script-audit] after delete: zz-audit exists={} scripts:{}", asp::fs::exists(dir / "zz-audit.js"), list);
+                // A bundled script is hidden, not deleted
+                if (auto script = findScript("Create Circle")) {
+                    std::vector<CCNode*> found;
+                    std::function<void(CCNode*)> collect = [&](CCNode* node) {
+                        for (auto child : CCArrayExt<CCNode*>(node->getChildren())) {
+                            if (auto row = typeinfo_cast<ScriptNode*>(child)) {
+                                if (auto btn = row->querySelector("delete-button")) found.push_back(btn);
+                                return;
+                            }
+                            collect(child);
+                        }
+                    };
+                    for (auto child : CCArrayExt<CCNode*>(scene->getChildren())) {
+                        if (typeinfo_cast<RunScriptPopup*>(child)) collect(child);
+                    }
+                    if (auto item = found.empty() ? nullptr : typeinfo_cast<CCMenuItemSpriteExtra*>(found.front())) item->activate();
+                }
+            } },
+            { "hide confirm", [] {
+                auto scene = CCDirector::get()->getRunningScene();
+                auto alert = typeinfo_cast<FLAlertLayer*>(scene->getChildByID("delete-script-popup"_spr));
+                if (alert && alert->m_alertProtocol) {
+                    alert->m_alertProtocol->FLAlert_Clicked(alert, true);
+                    alert->keyBackClicked();
+                }
+                std::string list;
+                for (auto script : ScriptManager::get()->getScripts()) list += " | " + script->getTitle();
+                auto restore = scene->getChildByIDRecursive("restore-button");
+                log::info("[script-audit] after hide: restore visible={} scripts:{}", restore && restore->isVisible(), list);
+                if (auto item = typeinfo_cast<CCMenuItemSpriteExtra*>(restore)) item->activate();
+                list.clear();
+                for (auto script : ScriptManager::get()->getScripts()) list += " | " + script->getTitle();
+                log::info("[script-audit] after restore: restore visible={} scripts:{}", restore && restore->isVisible(), list);
             } },
             { "show logs", [ui] {
                 auto popups = CCDirector::get()->getRunningScene()->getChildrenCount();

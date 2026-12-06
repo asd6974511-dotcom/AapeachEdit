@@ -1,3 +1,7 @@
+# Unreleased
+
+- Scripts can now be deleted from the Run Script popup with the trash button. Your own scripts are deleted from the scripts folder; the scripts that come with AapeachEdit are only removed from the list, and the Restore button brings them back.
+
 # v1.0.0-beta.8
 
 - Added scripting, which BetterEdit planned but never finished. Turn on <cy>Run Script Button</c> in the mod settings to get a script button in the editor toolbar. Scripts are small JavaScript files that can create, move, rotate, select, delete and group objects, and ask for values in a popup.

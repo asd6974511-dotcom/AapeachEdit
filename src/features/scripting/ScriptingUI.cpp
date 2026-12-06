@@ -8,6 +8,7 @@
 #include <Geode/binding/ButtonSprite.hpp>
 #include <Geode/utils/file.hpp>
 #include <Geode/utils/ColorProvider.hpp>
+#include <asp/fs/fs.hpp>
 #include <utils/Editor.hpp>
 
 using namespace geode::prelude;
@@ -62,6 +63,12 @@ bool ScriptNode::init(RunScriptPopup* popup, std::shared_ptr<JsScript> script, f
     m_logsToggle->m_notClickable = true;
     menu->addChild(m_logsToggle);
 
+    auto deleteSpr = CCSprite::createWithSpriteFrameName("GJ_trashBtn_001.png");
+    deleteSpr->setScale(.5f);
+    auto deleteBtn = CCMenuItemSpriteExtra::create(deleteSpr, this, menu_selector(ScriptNode::onDelete));
+    deleteBtn->setID("delete-button");
+    menu->addChild(deleteBtn);
+
     menu->setLayout(RowLayout::create()->setAxisReverse(true)->setAxisAlignment(AxisAlignment::End));
     this->addChildAtPosition(menu, Anchor::Right, ccp(-10, 0), ccp(1, .5f));
 
@@ -71,10 +78,17 @@ bool ScriptNode::init(RunScriptPopup* popup, std::shared_ptr<JsScript> script, f
     this->addChildAtPosition(m_logsLabel, Anchor::Bottom, ccp(0, 5));
 
     title->setString(m_script->getTitle().c_str());
-    title->limitLabelWidth(width - 65, .4f, .1f);
+    // The labels stop before the buttons, however many there are, so a long
+    // name shrinks instead of going under them
+    float buttonsWidth = 0;
+    for (auto button : CCArrayExt<CCNode*>(menu->getChildren())) {
+        buttonsWidth += button->getScaledContentWidth() + 5;
+    }
+    auto labelWidth = width - 5 - 10 - buttonsWidth - 8;
+    title->limitLabelWidth(labelWidth, .4f, .1f);
 
     creator->setString(m_script->getAuthor().c_str());
-    creator->limitLabelWidth(width - 65, .4f, .1f);
+    creator->limitLabelWidth(labelWidth, .4f, .1f);
 
     m_selectionSprite = CCScale9Sprite::create("GJ_square07.png");
     m_selectionSprite->setContentSize(m_obContentSize / .7f - ccp(1, 1));
@@ -97,6 +111,43 @@ void ScriptNode::onRun(CCObject*) {
 }
 void ScriptNode::onLogs(CCObject*) {
     m_popup->view(m_script);
+}
+void ScriptNode::onDelete(CCObject*) {
+    auto script = m_script;
+    Ref<RunScriptPopup> popup = m_popup;
+    auto message = script->isUserScript() ?
+        fmt::format(
+            "Delete <cy>{}</c>?\nThe file is removed from the scripts folder. <cr>This can't be undone.</c>",
+            script->getTitle()
+        ) :
+        fmt::format(
+            "Remove <cy>{}</c>?\nIt comes with AapeachEdit, so it can be brought back with the <cg>Restore</c> button.",
+            script->getTitle()
+        );
+    auto alert = createQuickPopup(
+        "Delete Script",
+        message,
+        "Cancel", "Delete",
+        [script, popup](FLAlertLayer*, bool btn2) {
+            if (!btn2) return;
+            script->stop(true);
+            if (!script->isUserScript()) {
+                ScriptManager::get()->hideScript(script->getFileName());
+                popup->onScriptDeleted();
+                Notification::create("Removed script", NotificationIcon::Success)->show();
+                return;
+            }
+            auto res = asp::fs::removeFile(script->getPath());
+            if (res.isErr()) {
+                std::string error = res.unwrapErr();
+                Notification::create(fmt::format("Could not delete script: {}", error), NotificationIcon::Error)->show();
+                return;
+            }
+            popup->onScriptDeleted();
+            Notification::create("Deleted script", NotificationIcon::Success)->show();
+        }
+    );
+    alert->setID("delete-script-popup"_spr);
 }
 
 ScriptNode* ScriptNode::create(RunScriptPopup* popup, std::shared_ptr<JsScript> script, float width) {
@@ -202,6 +253,15 @@ bool RunScriptPopup::init() {
     folderBtn->setID("folder-button");
     m_buttonMenu->addChildAtPosition(folderBtn, Anchor::BottomLeft, ccp(48, 20));
 
+    // Brings back bundled scripts that were removed from the list
+    auto restoreSpr = ButtonSprite::create("Restore", "goldFont.fnt", "GJ_button_04.png", .8f);
+    restoreSpr->setScale(.5f);
+    m_restoreBtn = CCMenuItemSpriteExtra::create(
+        restoreSpr, this, menu_selector(RunScriptPopup::onRestore)
+    );
+    m_restoreBtn->setID("restore-button");
+    m_buttonMenu->addChildAtPosition(m_restoreBtn, Anchor::BottomLeft, ccp(68 + restoreSpr->getScaledContentWidth() / 2, 20));
+
     // On first boot try reloading scripts fully
     static bool LOADED_SCRIPTS = false;
     if (!LOADED_SCRIPTS) {
@@ -219,6 +279,7 @@ bool RunScriptPopup::init() {
 }
 
 void RunScriptPopup::reloadList() {
+    m_restoreBtn->setVisible(ScriptManager::get()->hasHiddenScripts());
     m_list->m_contentLayer->removeAllChildren();
     auto scripts = ScriptManager::get()->getScripts();
     for (auto script : scripts) {
@@ -286,6 +347,18 @@ void RunScriptPopup::onFolder(CCObject*) {
             "OK"
         )->show();
     }
+}
+
+void RunScriptPopup::onScriptDeleted() {
+    s_selected.reset();
+    ScriptManager::get()->reloadScripts();
+    this->reloadList();
+}
+
+void RunScriptPopup::onRestore(CCObject*) {
+    ScriptManager::get()->restoreHiddenScripts();
+    this->onScriptDeleted();
+    Notification::create("Restored built-in scripts", NotificationIcon::Success)->show();
 }
 
 void RunScriptPopup::onReload(CCObject* sender) {

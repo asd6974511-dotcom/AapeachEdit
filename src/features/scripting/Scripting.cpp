@@ -104,9 +104,10 @@ static Result<std::vector<ScriptInput>> parseInputs(qjs::Value const& arg) {
     return Ok(std::move(result));
 }
 
-std::shared_ptr<JsScript> JsScript::create(asp::fs::Path const& path) {
+std::shared_ptr<JsScript> JsScript::create(asp::fs::Path const& path, bool userScript) {
     auto ret = std::make_shared<JsScript>();
     ret->m_path = path;
+    ret->m_userScript = userScript;
 
     // Funny hack to prevent the log() calls here from posting events
     ret->m_queuedLogEvent = true;
@@ -206,6 +207,12 @@ std::shared_ptr<JsScript> JsScript::create(asp::fs::Path const& path) {
 
 asp::fs::Path JsScript::getPath() const {
     return m_path;
+}
+bool JsScript::isUserScript() const {
+    return m_userScript;
+}
+std::string JsScript::getFileName() const {
+    return fileNameOf(m_path);
 }
 std::string JsScript::getTitle() const {
     return m_title;
@@ -717,12 +724,34 @@ std::vector<std::shared_ptr<JsScript>> ScriptManager::getScripts() const {
     return m_scripts;
 }
 
+static std::vector<std::string> getHiddenScripts() {
+    return Mod::get()->getSavedValue<std::vector<std::string>>("hidden-scripts");
+}
+
+void ScriptManager::hideScript(std::string const& fileName) {
+    auto hidden = getHiddenScripts();
+    if (!ranges::contains(hidden, fileName)) {
+        hidden.push_back(fileName);
+    }
+    Mod::get()->setSavedValue("hidden-scripts", hidden);
+}
+
+bool ScriptManager::hasHiddenScripts() const {
+    return !getHiddenScripts().empty();
+}
+
+void ScriptManager::restoreHiddenScripts() {
+    Mod::get()->setSavedValue("hidden-scripts", std::vector<std::string>());
+}
+
 void ScriptManager::reloadScripts() {
     this->stopAll();
     m_scripts.clear();
     auto userDir = Mod::get()->getConfigDir() / "scripts";
     (void)file::createDirectoryAll(userDir);
-    for (auto& dir : { Mod::get()->getResourcesDir(), userDir }) {
+    auto hidden = getHiddenScripts();
+    std::pair<asp::fs::Path, bool> dirs[] = { { Mod::get()->getResourcesDir(), false }, { userDir, true } };
+    for (auto& [dir, userScripts] : dirs) {
         if (auto files = file::readDirectory(dir)) {
             auto list = files.unwrap();
             std::sort(list.begin(), list.end(), [](auto const& a, auto const& b) {
@@ -732,7 +761,10 @@ void ScriptManager::reloadScripts() {
                 if (file.extension() != "js" && file.extension() != "mjs") {
                     continue;
                 }
-                m_scripts.push_back(JsScript::create(file));
+                if (!userScripts && ranges::contains(hidden, fileNameOf(file))) {
+                    continue;
+                }
+                m_scripts.push_back(JsScript::create(file, userScripts));
             }
         }
     }

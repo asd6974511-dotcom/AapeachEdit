@@ -50,6 +50,8 @@ private:
     bool m_queuedLogEvent = false;
     bool m_runnable = true;
     bool m_finished = true;
+    // Scripts from the scripts folder can be deleted, bundled ones can not
+    bool m_userScript = false;
     // Scripts are stopped if they run for too long without a break, so an
     // endless loop can not freeze the game
     std::chrono::steady_clock::time_point m_deadline;
@@ -74,7 +76,7 @@ private:
     void logError(std::string const& error);
 
 public:
-    static std::shared_ptr<JsScript> create(asp::fs::Path const& path);
+    static std::shared_ptr<JsScript> create(asp::fs::Path const& path, bool userScript = false);
 
     asp::fs::Path getPath() const;
     std::string getTitle() const;
@@ -84,6 +86,8 @@ public:
     Log::Level getLastRunSeverity() const;
     bool canRun() const;
     bool isRunning() const;
+    bool isUserScript() const;
+    std::string getFileName() const;
 
     bool run();
     bool tick();
@@ -115,6 +119,12 @@ public:
 
     bool tickAll();
     void stopAll();
+
+    // Bundled scripts can not be deleted from the mod, so removing one hides
+    // it from the list until it is restored
+    void hideScript(std::string const& fileName);
+    bool hasHiddenScripts() const;
+    void restoreHiddenScripts();
 };
 
 // Opens the popup for a script's input() call. Defined in ScriptingUI.cpp
