@@ -1,3 +1,9 @@
+# Unreleased
+
+- Scripts can now change an object's size, color channels, HSV, Z layer and Z order, and its No Glow, Don't Fade, Don't Enter and No Effects options. They can also change the level's color channels, including blending.
+- Scripts can now run for up to 10 minutes without a break, and can wait for the next frame with <cj>await nextFrame()</c> to keep the editor responsive.
+- Scripts can now create objects from a level object string with <cj>editor.createObjectsFromString()</c>, so they can place triggers with their settings.
+
 # v1.0.0-beta.9
 
 - Scripts can now be deleted from the Run Script popup with the trash button. Your own scripts are deleted from the scripts folder; the scripts that come with AapeachEdit are only removed from the list, and the Restore button brings them back.

@@ -2,6 +2,7 @@
 #include "Scripting.hpp"
 #include <Geode/loader/Mod.hpp>
 #include <Geode/utils/file.hpp>
+#include <Geode/utils/string.hpp>
 #include <Geode/binding/EditorUI.hpp>
 #include <Geode/binding/GameObject.hpp>
 #include <Geode/binding/LevelEditorLayer.hpp>
@@ -9,6 +10,45 @@
 #include <utils/Editor.hpp>
 
 using namespace geode::prelude;
+
+// AapeachEdit: keeps only the parts of a level object string that look like
+// objects ("key,value,..." with whole-number keys and an object ID in key 1),
+// so a broken string from a script can't reach GD's parser
+static constexpr size_t MAX_OBJECTS_FROM_STRING = 10000;
+static size_t cleanObjectString(std::string const& str, std::string& out) {
+    size_t count = 0;
+    for (auto& part : geode::utils::string::split(str, ";")) {
+        if (part.empty()) continue;
+        auto tokens = geode::utils::string::split(part, ",");
+        if (tokens.size() < 2 || tokens.size() % 2 != 0) continue;
+        bool ok = true;
+        bool hasID = false;
+        for (size_t i = 0; i < tokens.size() && ok; i += 2) {
+            auto const& key = tokens[i];
+            if (key.empty() || key.size() > 4) { ok = false; break; }
+            for (char c : key) {
+                if (c < '0' || c > '9') { ok = false; break; }
+            }
+            if (!ok) break;
+            if (key == "1") {
+                auto const& val = tokens[i + 1];
+                if (val.empty() || val.size() > 5) { ok = false; break; }
+                int id = 0;
+                for (char c : val) {
+                    if (c < '0' || c > '9') { ok = false; break; }
+                    id = id * 10 + (c - '0');
+                }
+                if (!ok || id < 1 || id > 9999) { ok = false; break; }
+                hasID = true;
+            }
+        }
+        if (!ok || !hasID) continue;
+        if (!out.empty()) out += ";";
+        out += part;
+        count += 1;
+    }
+    return count;
+}
 
 namespace qjs::detail {
     template <>
@@ -262,8 +302,8 @@ void JsScript::logError(std::string const& error) {
     if (m_timedOut) {
         this->log(
             Log::Level::Error,
-            "Script ran for over {} seconds without a break and was stopped",
-            TIME_LIMIT
+            "Script ran for over {} minutes without a break and was stopped",
+            TIME_LIMIT / 60
         );
     }
     else {
@@ -279,6 +319,7 @@ void JsScript::freeRuntime() {
     // Values must go before the context, and the context before the runtime
     m_pendingInput.reset();
     m_pendingInputItems.clear();
+    m_pendingFrames.clear();
     m_module = qjs::Module::null();
     m_ctx = qjs::Context::null();
     m_runtime = qjs::Runtime::null();
@@ -297,6 +338,83 @@ void JsScript::stop(bool quiet) {
 // Typed functions can't throw, so without an editor they do nothing
 static EditorUI* scriptEditor(qjs::Context) {
     return EditorUI::get();
+}
+
+// Makes the editor show an object's new color or HSV right away
+static void refreshObjectColor(GameObject* obj) {
+    obj->updateHSVState();
+    if (auto lel = LevelEditorLayer::get()) {
+        auto objs = CCArray::create();
+        objs->addObject(obj);
+        lel->updateObjectColors(objs);
+    }
+}
+
+static void applyObjectScale(GameObject* obj, float x, float y) {
+    auto clampScale = [](float value) {
+        // Scale 0 would make the object vanish and break its hitbox
+        if (!std::isfinite(value)) return 1.f;
+        return std::clamp(value, .01f, 100.f);
+    };
+    obj->updateCustomScaleX(clampScale(x));
+    obj->updateCustomScaleY(clampScale(y));
+}
+
+static qjs::Value hsvToJs(qjs::Context ctx, GJSpriteColor* color) {
+    auto ret = ctx.createObject();
+    auto hsv = color ? color->m_hsv : ccHSVValue { 0.f, 1.f, 1.f, false, false };
+    ret.setProperty("h", ctx.createNumber(hsv.h));
+    ret.setProperty("s", ctx.createNumber(hsv.s));
+    ret.setProperty("v", ctx.createNumber(hsv.v));
+    ret.setProperty("absoluteSaturation", ctx.createBool(hsv.absoluteSaturation));
+    ret.setProperty("absoluteBrightness", ctx.createBool(hsv.absoluteBrightness));
+    return ret;
+}
+
+// Like the HSV popup: saturation and brightness are multiplied, from 0 to 2
+static void setObjectHsv(GameObject* obj, GJSpriteColor* color, float h, float s, float v) {
+    if (!color) return;
+    auto finite = [](float value, float def) { return std::isfinite(value) ? value : def; };
+    ccHSVValue hsv { 0.f, 1.f, 1.f, false, false };
+    hsv.h = std::clamp(finite(h, 0.f), -180.f, 180.f);
+    hsv.s = std::clamp(finite(s, 1.f), 0.f, 2.f);
+    hsv.v = std::clamp(finite(v, 1.f), 0.f, 2.f);
+    color->m_hsv = hsv;
+    refreshObjectColor(obj);
+}
+
+// Color channels of the level, as in the editor's color settings.
+// 1-999 are normal channels; 1000+ are special ones (BG, G, Line, ...)
+static ColorAction* levelColorAction(int id) {
+    auto lel = LevelEditorLayer::get();
+    if (!lel || !lel->m_levelSettings || !lel->m_levelSettings->m_effectManager) return nullptr;
+    if (id < 1 || id > 1013) return nullptr;
+    return lel->m_levelSettings->m_effectManager->getColorAction(id);
+}
+
+static qjs::Value colorActionToJs(qjs::Context ctx, ColorAction* action) {
+    if (!action) return ctx.createNull();
+    auto ret = ctx.createObject();
+    ret.setProperty("r", ctx.createNumber(action->m_fromColor.r));
+    ret.setProperty("g", ctx.createNumber(action->m_fromColor.g));
+    ret.setProperty("b", ctx.createNumber(action->m_fromColor.b));
+    ret.setProperty("opacity", ctx.createNumber(action->m_fromOpacity));
+    ret.setProperty("blending", ctx.createBool(action->m_blending));
+    return ret;
+}
+
+static constexpr std::pair<char const*, ZLayer> Z_LAYERS[] = {
+    { "B5", ZLayer::B5 }, { "B4", ZLayer::B4 }, { "B3", ZLayer::B3 }, { "B2", ZLayer::B2 },
+    { "B1", ZLayer::B1 }, { "T1", ZLayer::T1 }, { "T2", ZLayer::T2 }, { "T3", ZLayer::T3 },
+    { "T4", ZLayer::T4 },
+};
+
+// Objects are put in the draw layer for their Z layer and order when they
+// come into view, so take this one out to have the editor put it back
+static void refreshObjectZ(GameObject* obj) {
+    if (obj->m_isActivated) {
+        obj->deactivateObject(false);
+    }
 }
 
 void JsScript::setupGlobals() {
@@ -397,6 +515,164 @@ void JsScript::setupGlobals() {
         [](qjs::Context, GameObject* self, int32_t layer) {
             self->m_editorLayer2 = static_cast<short>(std::clamp(layer, 0, 9999));
             return static_cast<int32_t>(self->m_editorLayer2);
+        }
+    );
+    proto.setProperty(
+        "scale",
+        [](qjs::Context, GameObject* self) {
+            return self->m_scaleX;
+        },
+        [](qjs::Context, GameObject* self, float scale) {
+            applyObjectScale(self, scale, scale);
+            return self->m_scaleX;
+        }
+    );
+    proto.setProperty(
+        "scaleX",
+        [](qjs::Context, GameObject* self) {
+            return self->m_scaleX;
+        },
+        [](qjs::Context, GameObject* self, float scale) {
+            applyObjectScale(self, scale, self->m_scaleY);
+            return self->m_scaleX;
+        }
+    );
+    proto.setProperty(
+        "scaleY",
+        [](qjs::Context, GameObject* self) {
+            return self->m_scaleY;
+        },
+        [](qjs::Context, GameObject* self, float scale) {
+            applyObjectScale(self, self->m_scaleX, scale);
+            return self->m_scaleY;
+        }
+    );
+    proto.setProperty(
+        "color",
+        [](qjs::Context, GameObject* self) {
+            auto color = self->m_baseColor;
+            if (!color) return 0;
+            return color->m_colorID != 0 ? color->m_colorID : color->m_defaultColorID;
+        },
+        [](qjs::Context, GameObject* self, int32_t id) {
+            auto color = self->m_baseColor;
+            if (!color) return 0;
+            color->m_colorID = std::clamp(id, 0, 1101);
+            refreshObjectColor(self);
+            return color->m_colorID != 0 ? color->m_colorID : color->m_defaultColorID;
+        }
+    );
+    proto.setProperty(
+        "detailColor",
+        [](qjs::Context, GameObject* self) {
+            auto color = self->m_detailColor;
+            if (!color) return 0;
+            return color->m_colorID != 0 ? color->m_colorID : color->m_defaultColorID;
+        },
+        [](qjs::Context, GameObject* self, int32_t id) {
+            auto color = self->m_detailColor;
+            if (!color) return 0;
+            color->m_colorID = std::clamp(id, 0, 1101);
+            refreshObjectColor(self);
+            return color->m_colorID != 0 ? color->m_colorID : color->m_defaultColorID;
+        }
+    );
+    proto.setProperty(
+        "hsv",
+        [](qjs::Context ctx, GameObject* self) {
+            return hsvToJs(ctx, self->m_baseColor);
+        }
+    );
+    proto.setProperty("setHsv", m_ctx.createFunction(
+        "<GameObject>.setHsv",
+        [](qjs::Context, GameObject* self, float h, float s, float v) {
+            setObjectHsv(self, self->m_baseColor, h, s, v);
+            return nullptr;
+        }
+    ));
+    proto.setProperty(
+        "detailHsv",
+        [](qjs::Context ctx, GameObject* self) {
+            return hsvToJs(ctx, self->m_detailColor);
+        }
+    );
+    proto.setProperty("setDetailHsv", m_ctx.createFunction(
+        "<GameObject>.setDetailHsv",
+        [](qjs::Context, GameObject* self, float h, float s, float v) {
+            setObjectHsv(self, self->m_detailColor, h, s, v);
+            return nullptr;
+        }
+    ));
+    proto.setProperty(
+        "noGlow",
+        [](qjs::Context, GameObject* self) {
+            return self->m_hasNoGlow;
+        },
+        [](qjs::Context, GameObject* self, bool value) {
+            self->m_hasNoGlow = value;
+            return self->m_hasNoGlow;
+        }
+    );
+    proto.setProperty(
+        "dontFade",
+        [](qjs::Context, GameObject* self) {
+            return self->m_isDontFade;
+        },
+        [](qjs::Context, GameObject* self, bool value) {
+            self->m_isDontFade = value;
+            return self->m_isDontFade;
+        }
+    );
+    proto.setProperty(
+        "dontEnter",
+        [](qjs::Context, GameObject* self) {
+            return self->m_isDontEnter;
+        },
+        [](qjs::Context, GameObject* self, bool value) {
+            self->m_isDontEnter = value;
+            return self->m_isDontEnter;
+        }
+    );
+    proto.setProperty(
+        "noEffects",
+        [](qjs::Context, GameObject* self) {
+            return self->m_hasNoEffects;
+        },
+        [](qjs::Context, GameObject* self, bool value) {
+            self->m_hasNoEffects = value;
+            return self->m_hasNoEffects;
+        }
+    );
+    proto.setProperty(
+        "zLayer",
+        [](qjs::Context, GameObject* self) {
+            for (auto& [name, layer] : Z_LAYERS) {
+                if (self->m_zLayer == layer) return std::string(name);
+            }
+            return std::string("Default");
+        },
+        [](qjs::Context, GameObject* self, std::string name) {
+            auto layer = ZLayer::Default;
+            for (auto& [n, l] : Z_LAYERS) {
+                if (name == n) layer = l;
+            }
+            self->m_zLayer = layer;
+            refreshObjectZ(self);
+            for (auto& [n, l] : Z_LAYERS) {
+                if (self->m_zLayer == l) return std::string(n);
+            }
+            return std::string("Default");
+        }
+    );
+    proto.setProperty(
+        "zOrder",
+        [](qjs::Context, GameObject* self) {
+            return self->m_zOrder == 0 ? self->m_defaultZOrder : self->m_zOrder;
+        },
+        [](qjs::Context, GameObject* self, int32_t order) {
+            self->m_zOrder = std::clamp(order, -100, 100);
+            refreshObjectZ(self);
+            return self->m_zOrder == 0 ? self->m_defaultZOrder : self->m_zOrder;
         }
     );
     proto.setProperty(
@@ -501,6 +777,16 @@ void JsScript::setupGlobals() {
         }
     ));
 
+    global.setProperty("nextFrame", m_ctx.createFunctionBare(
+        "nextFrame",
+        [this](qjs::Context ctx, auto, std::vector<qjs::Value> const&) {
+            auto promise = ctx.createPromise();
+            auto ret = promise.value;
+            m_pendingFrames.push_back(std::move(promise));
+            return ret;
+        }
+    ));
+
     auto editor = m_ctx.createObject();
     editor.setProperty("createObject", m_ctx.createFunctionBare(
         "<Editor>.createObject",
@@ -533,6 +819,37 @@ void JsScript::setupGlobals() {
                 ui->moveObject(obj, pos - obj->getPosition());
             }
             return qjs::detail::JsTypeToCpp<GameObject*>::to(ctx, obj);
+        }
+    ));
+    // AapeachEdit: create objects (triggers included) from a GD object string,
+    // e.g. "1,1346,2,300,3,300,..." with objects separated by ';'
+    editor.setProperty("createObjectsFromString", m_ctx.createFunctionBare(
+        "<Editor>.createObjectsFromString",
+        [](qjs::Context ctx, auto, std::vector<qjs::Value> const& args) {
+            auto ui = scriptEditor(ctx);
+            auto lel = LevelEditorLayer::get();
+            if (!ui || !lel) return ctx.throwError("The editor is not open");
+            if (args.size() != 1 || !args[0].isString()) {
+                return ctx.throwTypeError("createObjectsFromString(string)");
+            }
+            std::string str;
+            auto count = cleanObjectString(args[0].toString(), str);
+            if (count > MAX_OBJECTS_FROM_STRING) {
+                return ctx.throwError(
+                    "createObjectsFromString can make at most {} objects at once (got {})",
+                    MAX_OBJECTS_FROM_STRING, count
+                );
+            }
+            std::vector<GameObject*> objs;
+            if (count > 0) {
+                auto arr = lel->createObjectsFromString(str, false, true);
+                if (arr) {
+                    for (auto obj : CCArrayExt<GameObject*>(arr)) {
+                        objs.push_back(obj);
+                    }
+                }
+            }
+            return qjs::detail::JsTypeToCpp<std::vector<GameObject*>>::to(ctx, objs);
         }
     ));
     editor.setProperty("moveObjectsBy", m_ctx.createFunction(
@@ -613,6 +930,60 @@ void JsScript::setupGlobals() {
             return static_cast<int>(lel->m_currentLayer);
         }
     ));
+    editor.setProperty("getColorChannel", m_ctx.createFunctionBare(
+        "<Editor>.getColorChannel",
+        [](qjs::Context ctx, auto, std::vector<qjs::Value> const& args) {
+            if (args.size() != 1 || !args[0].isNumber()) {
+                return ctx.throwTypeError("getColorChannel(id)");
+            }
+            return colorActionToJs(ctx, levelColorAction(*args[0].toInt32()));
+        }
+    ));
+    editor.setProperty("setColorChannel", m_ctx.createFunctionBare(
+        "<Editor>.setColorChannel",
+        [](qjs::Context ctx, auto, std::vector<qjs::Value> const& args) {
+            if (args.size() != 2 || !args[0].isNumber() || !args[1].isObject()) {
+                return ctx.throwTypeError("setColorChannel(id, {{ r, g, b, opacity, blending }})");
+            }
+            auto action = levelColorAction(*args[0].toInt32());
+            if (!action) {
+                return ctx.throwError("Color channel must be from 1 to 1013");
+            }
+            auto& value = args[1];
+            auto number = [&](char const* key, double def) {
+                auto prop = value.getProperty(key);
+                if (!prop || !prop->isNumber()) return def;
+                auto num = *prop->toNumber();
+                return std::isfinite(num) ? num : def;
+            };
+            auto byte = [&](char const* key, GLubyte def) {
+                return static_cast<GLubyte>(std::clamp(number(key, def), 0.0, 255.0));
+            };
+            ccColor3B color {
+                byte("r", action->m_fromColor.r),
+                byte("g", action->m_fromColor.g),
+                byte("b", action->m_fromColor.b),
+            };
+            auto opacity = static_cast<float>(std::clamp(number("opacity", action->m_fromOpacity), 0.0, 1.0));
+            auto blending = action->m_blending;
+            if (auto prop = value.getProperty("blending")) {
+                blending = prop->toBool();
+            }
+            action->m_fromColor = color;
+            action->m_toColor = color;
+            action->m_color = color;
+            action->m_fromOpacity = opacity;
+            action->m_toOpacity = opacity;
+            action->m_currentOpacity = opacity;
+            action->m_blending = blending;
+            action->m_playerColor = 0;
+            action->m_copyID = 0;
+            if (auto lel = LevelEditorLayer::get()) {
+                lel->updateLevelColors();
+            }
+            return colorActionToJs(ctx, action);
+        }
+    ));
     global.setProperty("editor", editor);
 }
 
@@ -677,6 +1048,19 @@ bool JsScript::tick() {
         }
     }
     return true;
+}
+
+bool JsScript::frameTick() {
+    if (m_finished) {
+        return true;
+    }
+    // Ones made while these resolve wait for the frame after
+    auto frames = std::move(m_pendingFrames);
+    m_pendingFrames.clear();
+    for (auto& frame : frames) {
+        frame.resolve.call(m_ctx.createUndefined(), {});
+    }
+    return this->tick();
 }
 
 void JsScript::submitInput(std::unordered_map<std::string, std::string> const& values) {
@@ -774,7 +1158,7 @@ bool ScriptManager::tickAll() {
     bool success = true;
     for (auto script : m_scripts) {
         if (script->isRunning()) {
-            success &= script->tick();
+            success &= script->frameTick();
         }
     }
     return success;

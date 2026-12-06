@@ -62,6 +62,8 @@ private:
     // The promise of an input() call that is waiting for the input popup
     std::optional<qjs::Promise> m_pendingInput;
     std::vector<ScriptInput> m_pendingInputItems;
+    // Promises of nextFrame() calls, resolved on the next editor tick
+    std::vector<qjs::Promise> m_pendingFrames;
 
     void log(Log::Level level, std::string_view message);
 
@@ -91,6 +93,8 @@ public:
 
     bool run();
     bool tick();
+    // Called once every editor frame: resolves nextFrame() calls, then ticks
+    bool frameTick();
     // Stops the script if it is running, for example when the editor closes
     void stop(bool quiet = false);
 
@@ -99,7 +103,8 @@ public:
     void cancelInput();
 
     // Seconds a script may run without waiting on anything
-    static constexpr int TIME_LIMIT = 10;
+    // Seconds a script may run without a break (await)
+    static constexpr int TIME_LIMIT = 600;
 };
 
 struct JsScriptLoggedEvent : public Event<JsScriptLoggedEvent, bool(), std::shared_ptr<JsScript>> {
