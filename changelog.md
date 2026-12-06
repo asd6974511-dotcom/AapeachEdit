@@ -1,4 +1,4 @@
-# Unreleased
+# v1.0.0-beta.10
 
 - Scripts can now change an object's size, color channels, HSV, Z layer and Z order, and its No Glow, Don't Fade, Don't Enter and No Effects options. They can also change the level's color channels, including blending.
 - Scripts can now run for up to 10 minutes without a break, and can wait for the next frame with <cj>await nextFrame()</c> to keep the editor responsive.
