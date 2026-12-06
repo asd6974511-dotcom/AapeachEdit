@@ -51,13 +51,10 @@ public:
         this->applyHidden(playing);
     }
 
-    // GD checks this before letting an object be picked by a tap, a swipe
-    // or select all
-    // Whether the popup's own lock on a layer is in effect. GD's lock is
-    // used instead when layer locking is on, except for layer 0, which GD
-    // cannot lock
+    // Whether the popup's lock on a layer is in effect. A locked layer can
+    // still be edited while it is the current layer
     bool ownLockActive(int layer) {
-        return m_fields->locked.contains(layer) && (!m_layerLockingEnabled || layer == 0);
+        return m_fields->locked.contains(layer) && layer != m_currentLayer;
     }
 
     bool ownLocked(GameObject* obj) {
@@ -223,47 +220,35 @@ void layer_visibility::setHidden(LevelEditorLayer* editor, int layer, bool hide)
     }
 }
 
-// GD's own layer locking, when it is on, covers layers 1 to 9999
-static bool usesGDLock(LevelEditorLayer* editor, int layer) {
-    return editor->m_layerLockingEnabled && layer >= 1;
-}
-
 bool layer_visibility::canLock(LevelEditorLayer* editor, int layer) {
     return editor && layer >= 0 && layer <= 9999;
 }
 
 bool layer_visibility::isLocked(LevelEditorLayer* editor, int layer) {
     if (!canLock(editor, layer)) return false;
-    if (usesGDLock(editor, layer)) return editor->isLayerLocked(layer);
     return static_cast<HiddenLayersLEL*>(editor)->m_fields->locked.contains(layer);
 }
 
 void layer_visibility::setLocked(LevelEditorLayer* editor, int layer, bool lock) {
     if (!canLock(editor, layer) || isLocked(editor, layer) == lock) return;
     auto lel = static_cast<HiddenLayersLEL*>(editor);
-    if (usesGDLock(editor, layer)) {
-        // GD's own lock, the same one the lock button on the layer row uses
-        if (static_cast<size_t>(layer) >= editor->m_lockedLayers.size()) return;
-        editor->m_lockedLayers[layer] = lock;
-        editor->m_lockedLayerCount += lock ? 1 : -1;
-    }
-    else if (lock) {
+    if (lock) {
         lel->m_fields->locked.insert(layer);
     }
     else {
         lel->m_fields->locked.erase(layer);
     }
 
-    // Drop newly locked objects from the selection, like hiding does
-    if (!lock) return;
+    // Drop newly locked objects from the selection, like hiding does. Not on
+    // the current layer, where they can still be selected
+    if (!lock || layer == editor->m_currentLayer) return;
     auto ui = editor->m_editorUI;
     auto selected = ui ? ui->getSelectedObjects() : nullptr;
     if (!selected || !selected->count()) return;
     auto keep = CCArray::create();
     auto changed = false;
     for (auto obj : CCArrayExt<GameObject*>(selected)) {
-        auto onLayer = obj->m_editorLayer == layer || obj->m_editorLayer2 == layer;
-        if (onLayer) changed = true;
+        if (lel->ownLocked(obj)) changed = true;
         else keep->addObject(obj);
     }
     if (changed) {

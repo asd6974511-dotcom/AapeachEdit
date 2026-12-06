@@ -397,7 +397,7 @@ class $modify(TypeInUI, EditorUI) {
                 static_cast<TypeInUI*>(self.data())->goToLayer(layer);
             }
         }, [ui = WeakRef<EditorUI>(this)] {
-            // Locking a layer in the list also changes the lock on the row
+            // Keep the lock on the row up to date after the list closes
             if (auto self = ui.lock()) {
                 auto typeIn = static_cast<TypeInUI*>(self.data());
                 typeIn->updateLockBtn(typeIn->m_fields->uiShown);

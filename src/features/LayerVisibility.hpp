@@ -12,11 +12,10 @@ using namespace geode::prelude;
 // and cannot be selected, until the layer is shown again or the editor is
 // closed. Playtesting and the level itself are not affected.
 //
-// Locking works on layers 0 to 9999. When layer locking is turned on in the
-// editor settings, layers 1 and up use GD's own lock, the same one the lock
-// button on the layer row uses. Otherwise, and always for layer 0 (which GD
-// cannot lock), the popup keeps its own editor-only lock, so locking works
-// without changing the setting
+// Locked layers are editor-only too: their objects cannot be selected from
+// other layers or from All, but can be while the locked layer is the current
+// layer. This lock is separate from GD's own layer locking (the lock button on
+// the layer row) and works whether that is turned on or not
 namespace layer_visibility {
     bool isHidden(LevelEditorLayer* editor, int layer);
     void setHidden(LevelEditorLayer* editor, int layer, bool hidden);

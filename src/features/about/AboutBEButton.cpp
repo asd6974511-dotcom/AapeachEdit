@@ -598,18 +598,39 @@ class $modify(AapeachEditUITestMenu, MenuLayer) {
                 toggleInList(5, "lock-button");
             } },
             { "after show 2", [ui] { logLayerVisibility(ui, "after show 2"); } },
-            { "native lock 5", [ui] {
-                // With GD's layer locking on, the popup uses GD's own lock
-                ui->m_editorLayer->m_layerLockingEnabled = true;
+            { "lock 5 on 5", [ui] {
+                // A locked layer can be selected while it is the current
+                // layer, and not from other layers or All. GD's own lock is
+                // left alone, with its setting on
+                auto editor = ui->m_editorLayer;
+                editor->m_layerLockingEnabled = true;
+                editor->m_currentLayer = 5;
+                ui->updateGroupIDLabel();
                 toggleInList(5, "lock-button");
-                log::info("[layer-audit] native lock 5: GD locked={} row lock label color g={}",
-                    ui->m_editorLayer->isLayerLocked(5),
-                    ui->m_currentLayerLabel ? ui->m_currentLayerLabel->getColor().g : 0);
+                auto tap5 = [&] {
+                    auto obj = editor->objectAtPosition(ccp(150.f, 90.f));
+                    return obj ? fmt::format("{}/{}", obj->m_editorLayer, obj->m_editorLayer2) : std::string("none");
+                };
+                auto selectAllCount = [&] {
+                    ui->selectAll();
+                    auto count = ui->getSelectedObjects()->count();
+                    ui->deselectAll();
+                    return count;
+                };
+                auto onFive = tap5();
+                auto allOnFive = selectAllCount();
+                editor->m_currentLayer = -1;
+                auto onAll = tap5();
+                editor->m_currentLayer = 7;
+                auto allOnSeven = selectAllCount();
+                editor->m_currentLayer = 5;
+                log::info("[layer-audit] lock 5 on 5: locked={} GD locked={} | on 5: tap={} select all={} | on All: tap={} | on 7: select all={}",
+                    layer_visibility::isLocked(editor, 5), editor->isLayerLocked(5),
+                    onFive, allOnFive, onAll, allOnSeven);
             } },
-            { "after native lock 5", [ui] { logLayerVisibility(ui, "after native lock 5"); } },
-            { "native unlock 5", [ui] {
+            { "unlock 5", [ui] {
                 toggleInList(5, "lock-button");
-                log::info("[layer-audit] native unlock 5: GD locked={}", ui->m_editorLayer->isLayerLocked(5));
+                log::info("[layer-audit] unlock 5: locked={}", layer_visibility::isLocked(ui->m_editorLayer, 5));
             } },
             { "overlap", [ui] { auditOverlap(ui); } },
             { "lock 0", [ui] {

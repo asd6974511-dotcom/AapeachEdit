@@ -1,6 +1,7 @@
 # v1.0.0-beta.7
 
 - Layer 0 can now be locked from the layer list. Before, it had no lock button, and most levels keep their objects on layer 0.
+- A layer locked from the layer list can now be edited while you are on that layer. Its objects still cannot be selected from other layers or from All. This lock is now separate from GD's own layer locking, and works whether that setting is on or off.
 
 # v1.0.0-beta.6
 
