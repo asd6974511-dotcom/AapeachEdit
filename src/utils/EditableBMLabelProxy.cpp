@@ -18,6 +18,8 @@ EditableBMLabelProxy* EditableBMLabelProxy::replace(
     std::function<void(std::string const&)> onSetValue,
     std::function<void(std::string const&)> onUpdate
 ) {
+    if (!existing || !existing->getParent()) return nullptr;
+
     auto proxy = EditableBMLabelProxy::create();
 
     proxy->m_onSetValue = onSetValue;
@@ -57,20 +59,38 @@ static float getWorldScale(CCNode* node) {
     return node->getScale();
 }
 
+void EditableBMLabelProxy::syncInput() {
+    auto parent = this->getParent();
+    if (!m_input || !m_inputParent || !parent) return;
+    m_input->setPosition(
+        m_inputParent->convertToNodeSpace(parent->convertToWorldSpace(m_obPosition))
+    );
+}
+
 void EditableBMLabelProxy::update(float) {
-    if (m_input) {
-        m_input->setPosition(
-            m_inputParent->convertToNodeSpace(this->getParent()->convertToWorldSpace(m_obPosition))
-        );
+    if (m_input && this->getParent()) {
+        this->syncInput();
         m_input->setScale(getWorldScale(this) * .85f);
     }
 }
 
+void EditableBMLabelProxy::onEnter() {
+    CCLabelBMFont::onEnter();
+    // Removal with cleanup unschedules the update
+    this->scheduleUpdate();
+    if (m_input) m_input->setVisible(this->isVisible());
+}
+
+void EditableBMLabelProxy::onExit() {
+    // The input is a child of the editor UI, not of the label, so it would
+    // otherwise stay on screen on its own
+    if (m_input) m_input->setVisible(false);
+    CCLabelBMFont::onExit();
+}
+
 void EditableBMLabelProxy::setPosition(CCPoint const& pos) {
     CCLabelBMFont::setPosition(pos);
-    if (m_input) m_input->setPosition(
-        m_inputParent->convertToNodeSpace(this->getParent()->convertToWorldSpace(m_obPosition))
-    );
+    this->syncInput();
 }
 
 void EditableBMLabelProxy::setScale(float scale) {

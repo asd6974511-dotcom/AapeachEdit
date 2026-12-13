@@ -16,7 +16,12 @@ protected:
     
     static EditableBMLabelProxy* create();
 
+    // Put the input on top of the label. Does nothing while the label is
+    // detached, since it has no position on screen then
+    void syncInput();
+
 public:
+    // Returns nullptr if there is no label to replace
     static EditableBMLabelProxy* replace(
         CCLabelBMFont* existing,
         CCNode* inputParent,
@@ -26,6 +31,10 @@ public:
     );
 
     void update(float) override;
+    // Other mods may take the label out of the layer row and put it back
+    // later; the input follows the label in and out of the scene
+    void onEnter() override;
+    void onExit() override;
 
 #define PROXY_FWD_1(fun, param_ty) \
     void fun(param_ty x) override { \

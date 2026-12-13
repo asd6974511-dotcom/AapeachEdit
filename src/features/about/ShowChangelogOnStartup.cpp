@@ -19,10 +19,13 @@ class $modify(LevelEditorLayer) {
             auto lastShown = Mod::get()->getSavedValue<VersionInfo>("last-shown-changelog");
             if (lastShown < Mod::get()->getVersion()) {
                 // Create the popup (two) frame(s) later to hopefully avoid touch issues
-                Loader::get()->queueInMainThread([this, lastShown] {
-                    Loader::get()->queueInMainThread([this, lastShown] {
+                auto weak = WeakRef<LevelEditorLayer>(this);
+                Loader::get()->queueInMainThread([weak, lastShown] {
+                    Loader::get()->queueInMainThread([weak, lastShown] {
+                        auto self = weak.lock();
+                        if (!self) return;
                         auto popup = ChangelogPopup::create(lastShown);
-                        popup->m_scene = this;
+                        popup->m_scene = self.data();
                         popup->show();
                     });
                 });

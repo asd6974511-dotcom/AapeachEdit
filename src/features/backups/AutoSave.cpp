@@ -57,20 +57,30 @@ class $modify(AutoSaveUI, EditorUI) {
                 m_fields->timeSinceLastAutoSave = std::chrono::seconds(0);
                 
                 // Run on next frame to ensure this one gets rendered first
-                Loader::get()->queueInMainThread([this] {
+                // The editor may be closed by then
+                Loader::get()->queueInMainThread([
+                    weak = WeakRef<EditorUI>(this),
+                    notification = m_fields->autoSaveCountdownNotification
+                ] {
+                    auto ui = weak.lock();
+                    if (!ui || !ui->isRunning()) {
+                        notification->hide();
+                        return;
+                    }
+                    auto self = static_cast<AutoSaveUI*>(ui.data());
                     // Make sure to stop playtesting!!!!!!
-                    if (m_editorLayer->m_playbackMode != PlaybackMode::Not) {
-                        this->onStopPlaytest(nullptr);
+                    if (self->m_editorLayer->m_playbackMode != PlaybackMode::Not) {
+                        self->onStopPlaytest(nullptr);
                     }
 
                     // Save level
-                    createAutoSave(m_editorLayer);
+                    createAutoSave(self->m_editorLayer);
 
                     // Create backup
-                    auto res = Backup::create(m_editorLayer->m_level, true);
+                    auto res = Backup::create(self->m_editorLayer->m_level, true);
                     
                     // Cleanup
-                    auto clean = Backup::cleanAutomated(m_editorLayer->m_level);
+                    auto clean = Backup::cleanAutomated(self->m_editorLayer->m_level);
                     if (!clean) {
                         log::error("Failed to clean up automated backups: {}", clean.unwrapErr());
                     }
@@ -78,17 +88,17 @@ class $modify(AutoSaveUI, EditorUI) {
                     // Show error / finished
                     if (!res) {
                         log::error("Backing level up failed: {}", res.unwrapErr());
-                        m_fields->autoSaveCountdownNotification->setString("Backing up failed!");
-                        m_fields->autoSaveCountdownNotification->setIcon(NotificationIcon::Error);
+                        notification->setString("Backing up failed!");
+                        notification->setIcon(NotificationIcon::Error);
                     }
                     else {
-                        m_fields->autoSaveCountdownNotification->setString("Level saved & backed up!");
-                        m_fields->autoSaveCountdownNotification->setIcon(NotificationIcon::Success);
+                        notification->setString("Level saved & backed up!");
+                        notification->setIcon(NotificationIcon::Success);
                     }
 
                     // Hide the notification
-                    m_fields->autoSaveCountdownNotification->hide();
-                    m_fields->autoSaveCountdownNotification = nullptr;
+                    notification->hide();
+                    self->m_fields->autoSaveCountdownNotification = nullptr;
                 });
             }
             // Warning countdown

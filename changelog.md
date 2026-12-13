@@ -1,3 +1,8 @@
+# Unreleased
+
+- Fixed a crash when opening the editor with Tinker's improved layer controls enabled. AapeachEdit now leaves the lock and next free layer buttons to Tinker and keeps the layer list and layer names.
+- Fixed possible crashes when leaving the editor right as an auto-save or the changelog popup was about to happen.
+
 # v1.0.0-beta.10
 
 - Scripts can now change an object's size, color channels, HSV, Z layer and Z order, and its No Glow, Don't Fade, Don't Enter and No Effects options. They can also change the level's color channels, including blending.

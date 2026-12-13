@@ -24,6 +24,10 @@ class $modify(TypeInUI, EditorUI) {
         Ref<CCMenuItemSpriteExtra> nameBtn;
         Ref<CCMenuItemSpriteExtra> listBtn;
         Ref<CCLabelBMFont> nameLabel;
+        // Kept alive here so another mod can take it out of the row and put
+        // it back
+        Ref<EditableBMLabelProxy> proxy;
+        bool ownsRow = false;
         int nameLayer = std::numeric_limits<int>::min();
         float appliedShift = 0.f;
         float shiftedMenuX = 0.f;
@@ -55,7 +59,11 @@ class $modify(TypeInUI, EditorUI) {
                 this->updateLockBtn(true);
             }
         );
-        m_currentLayerLabel = proxy;
+        if (proxy) {
+            m_currentLayerLabel = proxy;
+            m_fields->proxy = proxy;
+            this->syncLayerExtras(0.f);
+        }
 
         // Replace the vanilla lock overlay (it sits on top of the text) with 
         // our own lock button
@@ -164,6 +172,14 @@ class $modify(TypeInUI, EditorUI) {
         this->schedule(schedule_selector(TypeInUI::syncLayerExtras));
     }
 
+    // Whether our layer label is still the one in the layer row. Other mods
+    // (e.g. Tinker's improved layer controls) replace it with their own
+    // controls, including their own lock and next free layer buttons
+    bool ownsLayerRow() {
+        auto proxy = m_fields->proxy.data();
+        return proxy && m_currentLayerLabel == proxy && proxy->getParent();
+    }
+
     // Keeps the extra buttons next to the vanilla layer buttons, and shown 
     // only while the layer menu itself is shown
     void syncLayerExtras(float) {
@@ -171,6 +187,17 @@ class $modify(TypeInUI, EditorUI) {
         auto layerMenu = m_fields->layerMenu;
         if (!extras || !layerMenu) return;
         extras->setVisible(m_fields->uiShown && layerMenu->isVisible());
+
+        // Leave the lock and next free layer to whoever owns the row, so
+        // there are never two of each
+        auto ownsRow = this->ownsLayerRow();
+        if (ownsRow != m_fields->ownsRow) {
+            m_fields->ownsRow = ownsRow;
+            this->updateLockBtn(m_fields->uiShown);
+        }
+        if (auto btn = m_fields->nextFreeBtn.data()) {
+            btn->setVisible(ownsRow);
+        }
 
         // The layer menu is laid out when GD shows the UI again, while the 
         // layer label is still hidden, and when the label changes width. Lay 
@@ -198,7 +225,11 @@ class $modify(TypeInUI, EditorUI) {
 
         // The original moved the layer menu left so the next free arrow 
         // does not clip off the screen. Only move it as far as needed
-        if (nextFreeBtn && layerMenu->getParent()) {
+        if (!ownsRow) {
+            // The row's owner positions it
+            m_fields->appliedShift = 0.f;
+        }
+        else if (nextFreeBtn && layerMenu->getParent()) {
             if (layerMenu->getPositionX() != m_fields->shiftedMenuX) {
                 // Something else repositioned the menu (e.g. UI scaling)
                 m_fields->appliedShift = 0.f;
@@ -224,12 +255,12 @@ class $modify(TypeInUI, EditorUI) {
             return extras->convertToNodeSpace(world);
         };
 
-        if (nextFreeBtn) {
+        if (ownsRow && nextFreeBtn) {
             auto pos = toExtras(nextBtn, nextBtn->boundingBox().getMaxX());
             nextFreeBtn->setPosition(pos + ccp(gap + nextFreeBtn->getScaledContentSize().width / 2, 0));
         }
 
-        if (auto lockBtn = m_fields->lockBtn.data()) {
+        if (auto lockBtn = m_fields->lockBtn.data(); lockBtn && ownsRow) {
             CCNode* first = prevBtn;
             auto allBtn = layerMenu->getChildByID("all-layers-button");
             if (allBtn && allBtn->isVisible()) {
@@ -328,9 +359,15 @@ class $modify(TypeInUI, EditorUI) {
 
         // Centered under the layer number, in the room shrinkLayerRow made
         auto extras = m_fields->extras.data();
-        auto layerMenu = label->getParent();
+        // Not label->getParent(): the label is not in the row when another mod
+        // has replaced it
+        auto layerMenu = m_fields->layerMenu.data();
+        if (!extras || !layerMenu) return;
+        auto x = label->getParent() == layerMenu ?
+            label->getPositionX() :
+            (prevBtn->boundingBox().getMaxX() + nextBtn->boundingBox().getMinX()) / 2;
         auto bottom = std::min(prevBtn->boundingBox().getMinY(), nextBtn->boundingBox().getMinY());
-        auto world = layerMenu->convertToWorldSpace(ccp(label->getPositionX(), bottom));
+        auto world = layerMenu->convertToWorldSpace(ccp(x, bottom));
         auto scale = extras->getScale();
         auto halfHeight = nameBtn->getContentSize().height / 2 * scale;
         // Keep it off the bottom toolbar, so its buttons still get the taps
@@ -387,7 +424,9 @@ class $modify(TypeInUI, EditorUI) {
         lockBtn->setNormalImage(spr);
         spr->setAnchorPoint((layerLocked || onAll) ? ccp(.47f, .48f) : ccp(.5f, .2f));
 
-        lockBtn->setVisible(show && m_editorLayer->m_layerLockingEnabled && !onAll);
+        lockBtn->setVisible(
+            show && m_editorLayer->m_layerLockingEnabled && !onAll && this->ownsLayerRow()
+        );
         m_currentLayerLabel->setColor(layerLocked ? ccc3(255, 150, 0) : ccc3(255, 255, 255));
     }
 
