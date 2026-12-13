@@ -1,4 +1,4 @@
-# Unreleased
+# v1.0.0-beta.11
 
 - Fixed a crash when opening the editor with Tinker's improved layer controls enabled. AapeachEdit now leaves the lock and next free layer buttons to Tinker and keeps the layer list and layer names.
 - Fixed possible crashes when leaving the editor right as an auto-save or the changelog popup was about to happen.
